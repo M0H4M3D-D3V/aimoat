@@ -1,0 +1,273 @@
+# AIMoat
+
+**A safe Docker box for AI coding agents.**
+Agents get a complete development environment. Your computer, files and SSH keys stay out of their reach.
+
+One command opens a short setup screen. You pick your agents, languages, services and ports, and it writes a ready-to-run Docker setup for you.
+
+---
+
+## Contents
+
+1. [Quick start](#quick-start)
+2. [Why use it](#why-use-it)
+3. [How it works](#how-it-works)
+4. [What you can choose](#what-you-can-choose)
+5. [What it creates](#what-it-creates)
+6. [Everyday commands](#everyday-commands)
+7. [Git inside the box](#git-inside-the-box)
+8. [Options](#options)
+9. [Limits](#limits)
+10. [Project structure](#project-structure)
+11. [Building a release](#building-a-release)
+12. [License](#license)
+
+---
+
+## Quick start
+
+**You need:** [Docker](https://docs.docker.com/get-docker/), meaning Docker Desktop on Windows and macOS, or Docker Engine on Linux.
+
+**1. Open a terminal in an empty folder and run:**
+
+| System | Command |
+|---|---|
+| Windows (PowerShell) | `irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1 \| iex` |
+| Linux, macOS, WSL | `curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh \| sh` |
+
+**2. Answer the questions.** Use the arrow keys to move, Space to select, and Enter to continue.
+
+**3. Start the box:**
+
+```sh
+docker compose up -d --build
+docker compose exec devbox bash
+```
+
+That's it. You're inside the box: run `claude`, `codex`, or any agent you chose.
+
+---
+
+## Why use it
+
+AI agents run commands, install packages, and read web pages. Any of these can contain instructions that trick an agent, or code that runs on install. On your own computer, that code runs **as you**, so it can read your SSH keys and files.
+
+In the box, it can't:
+
+| Risk | Protection |
+|---|---|
+| Reading your SSH keys or personal files | The box only sees two folders: `projects/` and `agent-home/` |
+| Running code on your computer | Everything runs inside the box, as a normal user without admin rights |
+| Sending your data anywhere | Internet access goes through an allowlist, and every request is logged |
+| Others opening your dev servers | Ports open on `localhost` only, never on your network |
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph PC["💻 Your computer"]
+        direction TB
+        B["Browser"]
+        P["📁 projects/"]
+        H["📁 agent-home/"]
+    end
+
+    subgraph D["🐳 Docker"]
+        direction TB
+        BOX["<b>devbox</b><br/>agents · tools · dev servers"]
+        GW["<b>gateway</b><br/>allowlist · port forwarding"]
+        S["<b>services</b><br/>databases · queues · search"]
+    end
+
+    NET["🌐 Allowed sites"]
+    BLOCK["⛔ Everything else"]
+
+    P <--> BOX
+    H <--> BOX
+    BOX --> S
+    BOX --> GW
+    B -- "localhost" --> GW
+    GW --> NET
+    GW -.-> BLOCK
+```
+
+| Part | What it is |
+|---|---|
+| **devbox** | Your working box: Node.js, Python, Playwright with browsers, your languages and agents. It runs as a normal user, with no direct route to the internet. |
+| **gateway** | The box's only door. It lets the box reach only allowed sites, and makes your dev servers available at `localhost`. |
+| **services** | Databases and other tools you choose. Each runs in its own container, reachable from the box by name, with no internet. |
+
+---
+
+## What you can choose
+
+The setup has 8 short screens, then a review. Nothing is written until you confirm.
+
+```text
+ 1 Where       →  2 Folders  →  3 Agents     →  4 Languages
+ 5 Services    →  6 Ports    →  7 Internet   →  8 Resources  →  Review
+```
+
+### Agents
+
+| Agent | Command | | Agent | Command |
+|---|---|---|---|---|
+| Claude Code | `claude` | | Amp | `amp` |
+| Codex CLI | `codex` | | Crush | `crush` |
+| Gemini CLI | `gemini` | | Auggie | `auggie` |
+| GitHub Copilot CLI | `copilot` | | Kilo Code CLI | `kilo` |
+| Cursor CLI | `cursor-agent` | | Cline CLI | `cline` |
+| OpenCode | `opencode` | | Grok CLI | `grok` |
+| Qwen Code | `qwen` | | Goose | `goose` |
+| | | | Aider | `aider` |
+
+Agents that work with any AI provider also let you pick providers: Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI and Together AI.
+
+### Languages
+
+Node.js, Python and Playwright are **always included**. You can add:
+Bun · Deno · Go · Rust · Java + Maven · PHP + Composer · Ruby · .NET · uv
+
+### Services
+
+| Type | Services |
+|---|---|
+| Databases | PostgreSQL · MySQL · MariaDB · MongoDB · ClickHouse · Neo4j |
+| Cache & queues | Redis · Valkey · Memcached · RabbitMQ · Kafka |
+| Search | OpenSearch · Elasticsearch · Meilisearch |
+| Storage | SeaweedFS (S3-compatible) |
+| Dev tools | Mailpit (test email) · Adminer · pgAdmin |
+
+### Ports
+
+Ready-made choices for common tools (Next.js, Vite, Angular, Django, FastAPI, Storybook, Jupyter and more), plus any port you type. Ports already in use are detected, and a free one is suggested.
+
+---
+
+## What it creates
+
+```text
+your-folder/
+├── compose.yaml    ← the whole setup
+├── README.md       ← a guide to YOUR setup, with every command
+├── projects/       ← your code
+└── agent-home/     ← agents' settings, sign-ins and history (keep private)
+```
+
+- **The setup's `README.md`** lists exactly what you chose, how to connect to each service, and the commands for your system.
+- **Run the tool again** in the same folder to change anything: it starts from your previous answers.
+
+---
+
+## Everyday commands
+
+| Task | Command |
+|---|---|
+| Start the box | `docker compose up -d` |
+| Go inside | `docker compose exec devbox bash` |
+| Stop | `docker compose stop` |
+| See which sites the box contacted | `docker compose logs gateway` |
+| Apply changes after editing | `docker compose up -d --build` |
+
+Your code, settings and sign-ins live in the two folders, so they are kept when you stop, restart or rebuild.
+
+---
+
+## Git inside the box
+
+Do all Git work inside the box, using a **deploy key** created there. Your own SSH keys never enter the box.
+
+1. Inside the box, create a key: `ssh-keygen -t ed25519 -f ~/.ssh/my-app -N ""`
+2. Add the public key (`~/.ssh/my-app.pub`) to your repository as a deploy key with write access.
+3. Protect your `main` branch, so the box can push branches but not change `main`.
+
+The setup's own `README.md` has the full step-by-step guide.
+
+> ⚠️ Don't run Git on your computer inside `projects/`. Those folders are writable by the box.
+
+---
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Show what would be written, without writing anything |
+| `--yes` | No questions: use the previous answers, or the defaults |
+| `--offline` | Don't look up the newest versions online |
+| `--update` | Look up the newest versions again |
+| `--plain` | Simple numbered questions (for screen readers) |
+| `--out DIR` | Create the setup in another folder |
+
+To pass an option with the one-line command:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1))) --dry-run
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh -s -- --dry-run
+```
+
+---
+
+## Limits
+
+- **Allowed sites can still receive data.** Keep the allowlist short.
+- **Everything in the box can read everything else in the box,** including the agents' sign-ins. Don't put production secrets there.
+- **Review the agents' work before merging.** You are the last check.
+- **A container is not a virtual machine.** For untrusted code, run Docker inside a VM.
+- **The AI provider sees the code your agents work on.** That is how the agents work.
+
+---
+
+## Project structure
+
+```text
+aimoat/
+├── run.sh / run.ps1      one-line launchers: download, verify and run
+├── main.go               the program's main flow
+└── internal/
+    ├── wizard/           the setup screens
+    ├── catalog/          all agents, languages, services and ports
+    ├── model/            your answers and the checks on them
+    ├── render/           writes compose.yaml
+    ├── readme/           writes the setup's README.md
+    ├── resolve/          looks up the newest versions
+    ├── writer/           writes files safely (keeps .bak copies)
+    ├── detect/           reads your system and free ports
+    └── ui/               the review and summary screens
+```
+
+---
+
+## Building a release
+
+The one-line commands download the program from the **latest GitHub release**.
+
+**1. Build all six versions** (Windows, macOS and Linux, each for x86 and ARM). In PowerShell, from this folder:
+
+```powershell
+$env:CGO_ENABLED = '0'
+foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','windows/amd64','windows/arm64') {
+    $os, $arch = $t.Split('/')
+    $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
+    $env:GOOS = $os; $env:GOARCH = $arch
+    go build -trimpath -ldflags "-s -w -X main.version=v0.1.0" -o $out .
+}
+Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
+Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
+    "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+} | Set-Content -Encoding ascii dist/SHA256SUMS
+```
+
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.1.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+
+The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
+
+---
+
+## License
+
+[MIT](LICENSE)
