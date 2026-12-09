@@ -28,23 +28,37 @@ One command opens a short setup screen. You pick your agents, languages, service
 
 **You need:** [Docker](https://docs.docker.com/get-docker/), meaning Docker Desktop on Windows and macOS, or Docker Engine on Linux.
 
-**1. Open a terminal in an empty folder and run:**
+**1. Open a terminal in an empty folder and run the command for your system:**
 
-| System | Command |
-|---|---|
-| Windows (PowerShell) | `irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1 \| iex` |
-| Linux, macOS, WSL | `curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh \| sh` |
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1 | iex
+```
+
+Linux, macOS, WSL:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh
+```
 
 **2. Answer the questions.** Use the arrow keys to move, Space to select, and Enter to continue.
 
-**3. Start the box:**
+**3. Build and start the box** (the first time takes a few minutes):
 
 ```sh
 docker compose up -d --build
+```
+
+**4. Go inside the box:**
+
+```sh
 docker compose exec devbox bash
 ```
 
 That's it. You're inside the box: run `claude`, `codex`, or any agent you chose.
+
+> **Nothing is installed on your computer.** The command downloads the program to a temporary folder, checks it, runs it, and deletes it. The only things left are the files it creates in your current folder.
 
 ---
 
@@ -163,13 +177,37 @@ your-folder/
 
 ## Everyday commands
 
-| Task | Command |
-|---|---|
-| Start the box | `docker compose up -d` |
-| Go inside | `docker compose exec devbox bash` |
-| Stop | `docker compose stop` |
-| See which sites the box contacted | `docker compose logs gateway` |
-| Apply changes after editing | `docker compose up -d --build` |
+Run these in the folder that holds `compose.yaml`.
+
+Start the box:
+
+```sh
+docker compose up -d
+```
+
+Go inside the box:
+
+```sh
+docker compose exec devbox bash
+```
+
+Stop the box:
+
+```sh
+docker compose stop
+```
+
+See which sites the box contacted:
+
+```sh
+docker compose logs gateway
+```
+
+Apply changes after editing `compose.yaml`:
+
+```sh
+docker compose up -d --build
+```
 
 Your code, settings and sign-ins live in the two folders, so they are kept when you stop, restart or rebuild.
 
@@ -179,9 +217,19 @@ Your code, settings and sign-ins live in the two folders, so they are kept when 
 
 Do all Git work inside the box, using a **deploy key** created there. Your own SSH keys never enter the box.
 
-1. Inside the box, create a key: `ssh-keygen -t ed25519 -f ~/.ssh/my-app -N ""`
-2. Add the public key (`~/.ssh/my-app.pub`) to your repository as a deploy key with write access.
-3. Protect your `main` branch, so the box can push branches but not change `main`.
+**1. Inside the box, create a key:**
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/my-app -N ""
+```
+
+**2. Show the public key**, then add it to your repository as a deploy key with write access:
+
+```sh
+cat ~/.ssh/my-app.pub
+```
+
+**3. Protect your `main` branch** on GitHub or GitLab, so the box can push branches but not change `main`.
 
 The setup's own `README.md` has the full step-by-step guide.
 
@@ -200,11 +248,15 @@ The setup's own `README.md` has the full step-by-step guide.
 | `--plain` | Simple numbered questions (for screen readers) |
 | `--out DIR` | Create the setup in another folder |
 
-To pass an option with the one-line command:
+To pass an option with the one-line command (here `--dry-run`):
+
+Windows (PowerShell):
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1))) --dry-run
 ```
+
+Linux, macOS, WSL:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh -s -- --dry-run

@@ -218,64 +218,90 @@ func Markdown(c model.Config, guide string) string {
 	b.p("`agent-home/` is an ordinary folder, not your own home folder. It holds sign-ins and conversations: keep it private and never commit it.")
 	b.blank()
 
-	// Commands
+	// Commands: one command per code block, so each has its own copy button.
 	b.p("## Use it")
 	b.blank()
 	b.p("Run every command in this folder.")
 	b.blank()
-	b.p("**First time only:** create the two folders (skip if the generator created them), then build and start:")
+	b.p("### First time only")
+	b.blank()
+	b.p("Create the two folders (skip this if the generator already created them):")
 	b.blank()
 	if sh == "powershell" {
-		b.code(sh, "mkdir projects, agent-home", "docker compose up -d --build")
+		b.code(sh, "mkdir projects, agent-home")
 	} else {
-		b.code(sh, "mkdir -p projects agent-home", "docker compose up -d --build")
+		b.code(sh, "mkdir -p projects agent-home")
 	}
-	b.p("**Work inside the box:**")
+	b.p("Build and start the box (the first time takes a few minutes):")
+	b.blank()
+	b.code(sh, "docker compose up -d --build")
+	b.p("### Work inside the box")
+	b.blank()
+	b.p("Go inside the box:")
 	b.blank()
 	b.code(sh, "docker compose exec devbox bash")
-	b.p("Then, inside the box:")
+	b.p("Go to your project:")
 	b.blank()
-	var cmds []string
-	cmds = append(cmds, "cd /workspace/projects/my-app")
+	b.code("sh", "cd /workspace/projects/my-app")
+	b.p("Start an agent:")
+	b.blank()
 	for _, a := range catalog.Agents {
 		if c.HasAgent(a.ID) {
-			cmds = append(cmds, fmt.Sprintf("%-14s # %s", a.Command, a.Name))
+			b.p("%s:", a.Name)
+			b.blank()
+			b.code("sh", a.Command)
 		}
 	}
-	b.code("sh", cmds...)
 	b.p("The first time, each agent asks you to sign in: open the link it prints in your browser. If it waits for a browser callback on localhost, use its device-code or paste-the-code option instead. Sign-ins are kept in `agent-home/`.")
 	b.blank()
 	if len(c.Ports) > 0 {
-		b.p("**Open your app:** start the dev server on `0.0.0.0` inside the box, then open `http://localhost:<port>` here.")
+		b.p("### Open your app")
 		b.blank()
-		b.code("sh",
-			"npm run dev -- --host 0.0.0.0          # Vite",
-			"npx next dev -H 0.0.0.0                # Next.js",
-			"uvicorn main:app --host 0.0.0.0        # FastAPI",
-			"python manage.py runserver 0.0.0.0:8000  # Django")
+		b.p("Start your dev server on `0.0.0.0` inside the box, then open `http://localhost:<port>` on this computer. For example:")
+		b.blank()
+		for _, ex := range [][2]string{
+			{"Vite", "npm run dev -- --host 0.0.0.0"},
+			{"Next.js", "npx next dev -H 0.0.0.0"},
+			{"FastAPI", "uvicorn main:app --host 0.0.0.0"},
+			{"Django", "python manage.py runserver 0.0.0.0:8000"},
+		} {
+			b.p("%s:", ex[0])
+			b.blank()
+			b.code("sh", ex[1])
+		}
 	}
-	b.p("**Every day:**")
+	b.p("### Every day")
 	b.blank()
-	b.p("| Task | Command |")
-	b.p("|---|---|")
-	b.p("| Stop / start | `docker compose stop` / `docker compose start` |")
-	b.p("| Open a shell in the box | `docker compose exec devbox bash` |")
-	b.p("| See which sites the box contacted | `docker compose logs gateway` |")
-	b.p("| See refused sites | `docker compose logs gateway \\| grep DENIED` |")
-	b.p("| After editing compose.yaml | `docker compose up -d --build` |")
-	b.p("| Remove the containers (folders stay) | `docker compose down` |")
-	b.blank()
+	for _, ex := range [][2]string{
+		{"Start the box", "docker compose start"},
+		{"Stop the box", "docker compose stop"},
+		{"Open a shell in the box", "docker compose exec devbox bash"},
+		{"See which sites the box contacted", "docker compose logs gateway"},
+		{"See refused sites", "docker compose logs gateway | grep DENIED"},
+		{"Apply changes after editing compose.yaml", "docker compose up -d --build"},
+		{"Remove the containers (your folders stay)", "docker compose down"},
+	} {
+		b.p("%s:", ex[0])
+		b.blank()
+		b.code(sh, ex[1])
+	}
 
 	// Git
 	b.p("## Git: commit and push from inside the box")
 	b.blank()
 	b.p("Do all Git work inside the box. Don't run Git on this computer inside `projects/`: those `.git` folders are writable by the box, and a planted hook or setting would run here with your keys.")
 	b.blank()
-	b.p("Give each repository its own **deploy key**, created inside the box, so your own keys never enter it:")
+	b.p("Give each repository its own **deploy key**, created inside the box, so your own keys never enter it.")
 	b.blank()
-	b.code("sh",
-		`ssh-keygen -t ed25519 -f ~/.ssh/my-app -C "devbox my-app" -N ""`,
-		"cat ~/.ssh/my-app.pub     # add this as a deploy key with write access")
+	b.p("**1. Create the key** (inside the box):")
+	b.blank()
+	b.code("sh", `ssh-keygen -t ed25519 -f ~/.ssh/my-app -C "devbox my-app" -N ""`)
+	b.p("**2. Show the public key**, then add it to the repository as a deploy key with write access:")
+	b.blank()
+	b.code("sh", "cat ~/.ssh/my-app.pub")
+	b.p("- **GitHub:** repository Settings > Deploy keys > Add deploy key, tick *Allow write access*. One key per repository.")
+	b.p("- **GitLab:** project Settings > Repository > Deploy keys > Add new key, tick *Grant write permissions to this key*.")
+	b.blank()
 	gitHost := "github.com"
 	if len(c.GitHosts) > 0 {
 		if g, ok := catalog.GitHostByID(c.GitHosts[0]); ok {
@@ -284,7 +310,7 @@ func Markdown(c model.Config, guide string) string {
 	} else if c.CustomGit != "" {
 		gitHost = c.CustomGit
 	}
-	b.p("Add a host alias to `~/.ssh/config` in the box. The `ProxyCommand` line sends SSH through the gateway:")
+	b.p("**3. Add a host alias** to `~/.ssh/config` in the box. The `ProxyCommand` line sends SSH through the gateway:")
 	b.blank()
 	b.code("text",
 		"Host my-app",
@@ -293,11 +319,14 @@ func Markdown(c model.Config, guide string) string {
 		"    IdentityFile ~/.ssh/my-app",
 		"    IdentitiesOnly yes",
 		"    ProxyCommand nc -X connect -x gateway:3128 %h %p")
-	b.p("Then use `git@my-app:owner/my-app.git` as the remote, and set your identity once: `git config --global user.name \"…\"` and `git config --global user.email \"…\"`.")
+	b.p("**4. Use the alias in the remote:**")
 	b.blank()
-	b.p("- **GitHub:** repository Settings > Deploy keys > Add deploy key, tick *Allow write access*. One key per repository.")
-	b.p("- **GitLab:** project Settings > Repository > Deploy keys > Add new key, tick *Grant write permissions to this key*.")
-	b.p("- **Protect your main branch** on the Git host so the box can push branches but not overwrite `main`. Review and merge yourself.")
+	b.code("sh", "git remote set-url origin git@my-app:owner/my-app.git")
+	b.p("**5. Set your name and email once:**")
+	b.blank()
+	b.code("sh", `git config --global user.name "Your Name"`)
+	b.code("sh", `git config --global user.email "you@example.com"`)
+	b.p("**Protect your main branch** on the Git host so the box can push branches but not overwrite `main`. Review and merge yourself.")
 	b.blank()
 
 	// Allowlist
@@ -306,7 +335,10 @@ func Markdown(c model.Config, guide string) string {
 	b.p("Edit the `allowlist` block at the end of `compose.yaml` (one site per line), then reload the gateway:")
 	b.blank()
 	b.code(sh, "docker compose up -d --force-recreate gateway")
-	b.p("If an agent or tool can't connect, `docker compose logs gateway | grep DENIED` shows which site it tried. The sites listed for each agent are a starting point; some agents need more depending on how you sign in.")
+	b.p("If an agent or tool can't connect, this shows which site it tried:")
+	b.blank()
+	b.code(sh, "docker compose logs gateway | grep DENIED")
+	b.p("The sites listed for each agent are a starting point; some agents need more depending on how you sign in.")
 	b.blank()
 
 	// Survival
@@ -326,17 +358,20 @@ func Markdown(c model.Config, guide string) string {
 	// Checks
 	b.p("## Check the isolation")
 	b.blank()
-	b.p("Run these inside the box after the first start:")
+	b.p("Run these inside the box after the first start.")
 	b.blank()
-	b.p("| Command | Expected |")
-	b.p("|---|---|")
-	b.p("| `id` | a normal user, not `uid=0` |")
-	b.p("| `curl -sS -o /dev/null -w '%%{http_code}\\n' https://registry.npmjs.org/` | `200`: allowed sites work |")
-	b.p("| `curl -sS -m 10 https://example.com` | refused by the proxy (403) |")
-	b.p("| `curl -sS -m 5 --noproxy '*' https://registry.npmjs.org/` | fails: no way around the proxy |")
-	b.p("| `curl -sS -m 5 --noproxy '*' http://host.docker.internal:2375/_ping` | fails: this computer isn't reachable |")
-	b.p("| `ls -a ~/.ssh` | only keys you created in the box |")
-	b.blank()
+	for _, ex := range [][2]string{
+		{"Runs as a normal user (not `uid=0`)", "id"},
+		{"Allowed sites work (prints `200`)", `curl -sS -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/`},
+		{"Other sites are refused by the proxy", "curl -sS -m 10 https://example.com"},
+		{"There's no way around the proxy (fails)", "curl -sS -m 5 --noproxy '*' https://registry.npmjs.org/"},
+		{"This computer isn't reachable (fails)", "curl -sS -m 5 --noproxy '*' http://host.docker.internal:2375/_ping"},
+		{"No SSH keys except the ones you created in the box", "ls -a ~/.ssh"},
+	} {
+		b.p("%s:", ex[0])
+		b.blank()
+		b.code("sh", ex[1])
+	}
 
 	// Limits
 	b.p("## Limits")
