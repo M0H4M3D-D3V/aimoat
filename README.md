@@ -1,9 +1,49 @@
-# AIMoat
+<div align="center">
 
-**A safe Docker box for AI coding agents.**
-Agents get a complete development environment. Your computer, files and SSH keys stay out of their reach.
+# 🏰 AIMoat
 
-One command opens a short setup screen. You pick your agents, languages, services and ports, and it writes a ready-to-run Docker setup for you.
+### One command. A ready-to-run, isolated Docker setup for your AI coding agents.
+
+Pick your agents, languages, services and ports in a short setup screen.
+Get a complete Docker Compose setup, ready to run, with your computer kept safely out of reach.
+
+[![Release](https://img.shields.io/github/v/release/M0H4M3D-D3V/aimoat?label=release)](https://github.com/M0H4M3D-D3V/aimoat/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+</div>
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.ps1 | iex
+```
+
+**Linux, macOS, WSL**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh
+```
+
+### You get the configuration, then you run it
+
+AIMoat doesn't run anything for you. It only **creates the setup files**. After that, you run them with Docker yourself, as with any normal Docker project: no AIMoat needed.
+
+```mermaid
+flowchart LR
+    A["1 · Run one command"] --> B["2 · Answer a few questions"]
+    B --> C["3 · Get compose.yaml<br/>+ a README for your setup"]
+    C --> D["4 · You run<br/>docker compose up"]
+```
+
+| AIMoat does | You do |
+|---|---|
+| Asks what you need: agents, languages, services, ports | Read the generated setup (it's plain Docker Compose) |
+| Writes `compose.yaml` and a `README.md` for your setup | Start it with `docker compose up -d --build` |
+| Creates the `projects/` and `agent-home/` folders, if you agree | Work inside the box, and change or rerun the setup anytime |
 
 ---
 
