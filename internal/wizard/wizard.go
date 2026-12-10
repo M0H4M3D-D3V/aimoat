@@ -14,6 +14,7 @@ import (
 	"aimoat/internal/catalog"
 	"aimoat/internal/detect"
 	"aimoat/internal/model"
+	"aimoat/internal/ui"
 )
 
 // ErrAborted is returned when the user quits.
@@ -46,15 +47,53 @@ type answers struct {
 
 func step(n int, title string) string { return fmt.Sprintf("AIMoat · %d/8 · %s", n, title) }
 
-// build creates every screen of the form; Run shows them.
-func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Group, map[*huh.Group]func() bool, *answers, *huh.Theme) {
+// build creates every screen of the form; Run shows them. stepOf tells which
+// step of the progress line each question belongs to.
+func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Group, map[*huh.Group]func() bool, *answers, *huh.Theme, map[huh.Field]int) {
 	a := fromConfig(start)
 	a.create = !(folders.Projects && folders.AgentHome)
-	theme := huh.ThemeCharm()
+	theme := ui.FormTheme()
 	hides := map[*huh.Group]func() bool{}
-	when := func(g *huh.Group, hide func() bool) *huh.Group {
-		hides[g] = hide
-		return g.WithHideFunc(hide)
+	stepOf := map[huh.Field]int{}
+	var groups []*huh.Group
+
+	// screen adds one screen. With the progress header its title and description
+	// sit above the questions; in plain mode they are a note before them.
+	screen := func(n int, title, desc string, hide func() bool, fields ...huh.Field) {
+		var g *huh.Group
+		if accessible {
+			g = huh.NewGroup(append([]huh.Field{huh.NewNote().Title(step(n, title)).Description(desc)}, fields...)...)
+		} else {
+			g = huh.NewGroup(fields...).Title(title).Description(desc)
+			for _, f := range fields {
+				stepOf[f] = n
+			}
+		}
+		if hide != nil {
+			hides[g] = hide
+			g.WithHideFunc(hide)
+		}
+		groups = append(groups, g)
+	}
+	// multi is a list to pick several items from. The title is always read out in
+	// plain mode; with show it is also drawn above the list.
+	multi := func(title string, show bool, items []PickItem, value *[]string, validate func([]string) error) huh.Field {
+		if !accessible {
+			p := NewPicker(items, value).Validate(validate)
+			if show {
+				p.Title(title)
+			}
+			return p
+		}
+		var opts []huh.Option[string]
+		for _, it := range items {
+			opts = append(opts, huh.NewOption(it.Plain(), it.ID).Selected(slices.Contains(*value, it.ID)))
+		}
+		ms := huh.NewMultiSelect[string]().Title(title).Options(opts...).Value(value)
+		if validate != nil {
+			ms.Validate(validate)
+		}
+		return ms
 	}
 
 	var sysOpts []huh.Option[string]
@@ -67,30 +106,32 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 		}
 		return "missing"
 	}
-	var agentOpts []huh.Option[string]
+	var agentItems, provItems, langItems, svcItems, portItems, gitItems []PickItem
 	for _, ag := range catalog.Agents {
-		agentOpts = append(agentOpts, huh.NewOption(fmt.Sprintf("%-20s %s", ag.Name, ag.Vendor), ag.ID).Selected(slices.Contains(a.agents, ag.ID)))
+		agentItems = append(agentItems, PickItem{ID: ag.ID, Name: ag.Name, Hint: ag.Vendor})
 	}
-	var provOpts []huh.Option[string]
 	for _, p := range catalog.Providers {
-		provOpts = append(provOpts, huh.NewOption(p.Name, p.ID).Selected(slices.Contains(a.providers, p.ID)))
+		provItems = append(provItems, PickItem{ID: p.ID, Name: p.Name})
 	}
-	var langOpts []huh.Option[string]
 	for _, l := range catalog.Langs {
-		langOpts = append(langOpts, huh.NewOption(l.Name, l.ID).Selected(slices.Contains(a.langs, l.ID)))
+		langItems = append(langItems, PickItem{ID: l.ID, Name: l.Name})
 	}
-	var svcOpts []huh.Option[string]
 	for _, s := range catalog.Services {
-		svcOpts = append(svcOpts, huh.NewOption(fmt.Sprintf("%-17s %s", s.Group, s.Name), s.ID).Selected(slices.Contains(a.services, s.ID)))
+		var ps []string
+		for _, p := range s.Ports {
+			if len(s.Ports) == 1 {
+				ps = append(ps, fmt.Sprintf(":%d", p.Port))
+			} else {
+				ps = append(ps, fmt.Sprintf(":%d %s", p.Port, p.Label))
+			}
+		}
+		svcItems = append(svcItems, PickItem{ID: s.ID, Group: s.Group, Name: s.Name, Hint: strings.Join(ps, " · ")})
 	}
-	var portOpts []huh.Option[string]
 	for _, p := range catalog.Ports {
-		v := strconv.Itoa(p.Port)
-		portOpts = append(portOpts, huh.NewOption(fmt.Sprintf("%-5d %s", p.Port, p.Label), v).Selected(slices.Contains(a.ports, v)))
+		portItems = append(portItems, PickItem{ID: strconv.Itoa(p.Port), Name: strconv.Itoa(p.Port), Hint: p.Label})
 	}
-	var gitOpts []huh.Option[string]
 	for _, g := range catalog.GitHosts {
-		gitOpts = append(gitOpts, huh.NewOption(g.Name, g.ID).Selected(slices.Contains(a.gitHosts, g.ID)))
+		gitItems = append(gitItems, PickItem{ID: g.ID, Name: g.Name})
 	}
 	var sizeOpts []huh.Option[string]
 	for _, s := range catalog.Sizes {
@@ -101,60 +142,41 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 		sizeOpts = append(sizeOpts, huh.NewOption(l, s.ID))
 	}
 
-	groups := []*huh.Group{
-		huh.NewGroup(
-			huh.NewNote().Title(step(1, "Where")).
-				Description("Writes compose.yaml and README.md in this folder. Nothing is written until you confirm at the end."),
-			huh.NewSelect[string]().Title("Which system runs Docker?").
-				Description("Decides the commands in your README and, on Linux, the box user's ID.").
-				Options(sysOpts...).Value(&a.system),
-			huh.NewInput().Title("Project name").
-				Description("Lowercase letters, numbers, - or _. Use a different name for each box.").
-				Value(&a.name).Validate(func(s string) error {
-				if accessible && strings.TrimSpace(s) == "" {
-					return nil
-				}
-				return validName(s)
-			}),
-		),
-		when(huh.NewGroup(
-			huh.NewNote().Title(step(2, "Folders")).
-				Description(fmt.Sprintf("projects/     %s\nagent-home/   %s\n\nprojects/ holds your code. agent-home/ is the box's home: agent settings, sign-ins and history. Both are ordinary folders next to compose.yaml.",
-					status(folders.Projects), status(folders.AgentHome))),
-			huh.NewConfirm().Title("Create the missing folders now?").
-				Description("They'll belong to you. Existing folders are never touched.").
-				Affirmative("Yes").Negative("No, I'll create them").Value(&a.create),
-		), func() bool { return folders.Projects && folders.AgentHome }),
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(3, "Agents")).
-				Description("Which agents? Each installs at a pinned version and adds the sites it needs.\nspace to select · / to filter · enter to continue").
-				Options(agentOpts...).Height(19).Value(&a.agents).Validate(func(v []string) error {
-				if len(v) == 0 {
-					return errors.New("choose at least one agent")
-				}
+	screen(1, "Where", "Writes compose.yaml and README.md in this folder. Nothing is written until you confirm at the end.", nil,
+		huh.NewSelect[string]().Title("Which system runs Docker?").
+			Description("Decides the commands in your README and, on Linux, the box user's ID.").
+			Options(sysOpts...).Value(&a.system),
+		huh.NewInput().Title("Project name").
+			Description("Lowercase letters, numbers, - or _. Use a different name for each box.").
+			Value(&a.name).Validate(func(s string) error {
+			if accessible && strings.TrimSpace(s) == "" {
 				return nil
-			}),
-		),
-		when(huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(3, "Model providers")).
-				Description("Some of your agents can use any model provider. Pick the ones you use; their API sites are added to the allowlist.").
-				Options(provOpts...).Height(12).Value(&a.providers),
-		), func() bool { return !needsProviders(a.agents) }),
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(4, "Languages")).
-				Description("Node.js, Python 3 and Playwright with its browsers are always included. Add more;\neach adds its package registry to the allowlist. space to select · enter to continue").
-				Options(langOpts...).Height(12).Value(&a.langs),
-		),
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(5, "Services")).
-				Description("Each runs in its own container on the internal network: no internet, reachable from\nthe box by name, data kept across rebuilds. space to select · / to filter · enter to continue").
-				Options(svcOpts...).Height(23).Value(&a.services),
-		),
-	}
+			}
+			return validName(s)
+		}))
+	screen(2, "Folders", fmt.Sprintf("projects/     %s\nagent-home/   %s\n\nprojects/ holds your code. agent-home/ is the box's home: agent settings, sign-ins\nand history. Both are ordinary folders next to compose.yaml.",
+		status(folders.Projects), status(folders.AgentHome)),
+		func() bool { return folders.Projects && folders.AgentHome },
+		huh.NewConfirm().Title("Create the missing folders now?").
+			Description("They'll belong to you. Existing folders are never touched.").
+			Affirmative("Yes").Negative("No, I'll create them").Value(&a.create))
+	screen(3, "Agents", "Which agents? Each installs at a pinned version and adds the sites it needs.", nil,
+		multi("Agents", false, agentItems, &a.agents, func(v []string) error {
+			if len(v) == 0 {
+				return errors.New("choose at least one agent")
+			}
+			return nil
+		}))
+	screen(3, "Model providers", "Some of your agents can use any model provider. Pick the ones you use;\ntheir API sites are added to the allowlist.",
+		func() bool { return !needsProviders(a.agents) },
+		multi("Model providers", false, provItems, &a.providers, nil))
+	screen(4, "Languages", "Node.js, Python 3 and Playwright with its browsers are always included.\nAdd more; each adds its package registry to the allowlist.", nil,
+		multi("Languages", false, langItems, &a.langs, nil))
+	screen(5, "Services", "Each runs in its own container on the internal network: no internet,\nreachable from the box by name, data kept across rebuilds.", nil,
+		multi("Services", false, svcItems, &a.services, nil))
 	for _, s := range catalog.Services {
 		s := s
 		var fields []huh.Field
-		fields = append(fields, huh.NewNote().Title(s.Name).Description(start.Expand(s.Connect)))
 		if len(s.Versions) > 1 {
 			var vo []huh.Option[string]
 			for _, v := range s.Versions {
@@ -171,62 +193,56 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 				Description("On 127.0.0.1 only, never your network. Ports: "+strings.Join(ps, ", ")).
 				Affirmative("Yes").Negative("No, box only").Value(a.svcPublish[s.ID]))
 		}
-		if len(fields) > 1 {
-			groups = append(groups, when(huh.NewGroup(fields...), func() bool { return !slices.Contains(a.services, s.ID) }))
+		if len(fields) > 0 {
+			screen(5, s.Name, "From the box: "+start.Expand(s.Connect), func() bool { return !slices.Contains(a.services, s.ID) }, fields...)
 		}
 	}
-	groups = append(groups,
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(6, "App ports")).
-				Description("Your dev servers inside the box, opened at http://localhost:<port> on this computer only.\nspace to select · enter to continue").
-				Options(portOpts...).Height(14).Value(&a.ports),
-			huh.NewInput().Title("More ports (optional)").Description("Comma separated, for example 3002, 9000").
-				Value(&a.extraPorts).Validate(func(s string) error { _, err := parsePorts(s); return err }),
-		),
-		huh.NewGroup(
-			huh.NewMultiSelect[string]().Title(step(7, "Internet")).
-				Description("Only allowlisted sites are reachable; everything else is refused and logged.\nGit hosts you push to:").
-				Options(gitOpts...).Value(&a.gitHosts),
-			huh.NewInput().Title("Your own Git server (optional)").Description("For example git.example.com").
-				Value(&a.customGit).Validate(func(s string) error {
-				s = strings.ToLower(strings.TrimSpace(s))
-				if s != "" && !model.ValidSite(s) {
-					return errors.New("use a host name like git.example.com")
+	screen(6, "App ports", "Your dev servers inside the box, opened at http://localhost:<port> on this computer only.", nil,
+		multi("App ports", false, portItems, &a.ports, nil),
+		huh.NewInput().Title("More ports (optional)").Description("Comma separated, for example 3002, 9000").
+			Value(&a.extraPorts).Validate(func(s string) error { _, err := parsePorts(s); return err }))
+	screen(7, "Internet", "Only allowlisted sites are reachable; everything else is refused and logged.", nil,
+		multi("Git hosts you push to", true, gitItems, &a.gitHosts, nil),
+		huh.NewInput().Title("Your own Git server (optional)").Description("For example git.example.com").
+			Value(&a.customGit).Validate(func(s string) error {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" && !model.ValidSite(s) {
+				return errors.New("use a host name like git.example.com")
+			}
+			return nil
+		}),
+		huh.NewInput().Title("Extra sites (optional)").
+			Description("Comma separated. A leading dot also allows subdomains, e.g. .example.com").
+			Value(&a.extraSites).Validate(func(s string) error {
+			for _, x := range splitList(s) {
+				if !model.ValidSite(strings.ToLower(x)) {
+					return fmt.Errorf("%q is not a host name like example.com", x)
 				}
-				return nil
-			}),
-			huh.NewInput().Title("Extra sites (optional)").
-				Description("Comma separated. A leading dot also allows subdomains, e.g. .example.com").
-				Value(&a.extraSites).Validate(func(s string) error {
-				for _, x := range splitList(s) {
-					if !model.ValidSite(strings.ToLower(x)) {
-						return fmt.Errorf("%q is not a host name like example.com", x)
-					}
-				}
-				return nil
-			}),
-			huh.NewNote().Title("Allowlist preview").DescriptionFunc(func() string {
-				c := a.toConfig(start)
-				var lines []string
-				for _, g := range c.Allowlist() {
-					lines = append(lines, g.Label+": "+strings.Join(g.Sites, " "))
-				}
-				return strings.Join(lines, "\n")
-			}, &a),
-		),
-		huh.NewGroup(
-			huh.NewNote().Title(step(8, "Resources")),
-			huh.NewSelect[string]().Title("How much of this computer may the box use?").Options(sizeOpts...).Value(&a.size),
-		),
-	)
+			}
+			return nil
+		}),
+		huh.NewNote().Title("Allowed sites so far").DescriptionFunc(func() string {
+			c := a.toConfig(start)
+			var lines []string
+			lw := 0
+			for _, g := range c.Allowlist() {
+				lw = max(lw, len(g.Label))
+			}
+			for _, g := range c.Allowlist() {
+				lines = append(lines, fmt.Sprintf("%-*s  %s", lw, g.Label, strings.Join(g.Sites, "  ")))
+			}
+			return strings.Join(lines, "\n")
+		}, &a))
+	screen(8, "Size", "How much of this computer may the box use?", nil,
+		huh.NewSelect[string]().Title("Resources").Options(sizeOpts...).Value(&a.size))
 
-	return groups, hides, a, theme
+	return groups, hides, a, theme, stepOf
 }
 
 // Run asks every question, starting from start.
 func Run(start model.Config, folders FolderStatus, accessible bool) (Result, error) {
-	groups, hides, a, theme := build(start, folders, accessible)
-	if err := runGroups(groups, hides, theme, accessible); err != nil {
+	groups, hides, a, theme, stepOf := build(start, folders, accessible)
+	if err := runGroups(groups, hides, theme, stepOf, accessible); err != nil {
 		if errors.Is(err, huh.ErrUserAborted) {
 			return Result{}, ErrAborted
 		}
@@ -235,11 +251,12 @@ func Run(start model.Config, folders FolderStatus, accessible bool) (Result, err
 	return Result{Config: a.toConfig(start), CreateFolders: a.create && !(folders.Projects && folders.AgentHome)}, nil
 }
 
-// runGroups shows the groups as one form; in plain mode it asks group by group
-// and applies the hide rules itself (plain forms would ask hidden fields too).
-func runGroups(groups []*huh.Group, hides map[*huh.Group]func() bool, theme *huh.Theme, accessible bool) error {
+// runGroups shows the groups as one form under the progress header; in plain mode
+// it asks group by group and applies the hide rules itself (plain forms would ask
+// hidden fields too).
+func runGroups(groups []*huh.Group, hides map[*huh.Group]func() bool, theme *huh.Theme, stepOf map[huh.Field]int, accessible bool) error {
 	if !accessible {
-		return prep(huh.NewForm(groups...).WithTheme(theme), false).Run()
+		return runShell(groups, stepOf, theme)
 	}
 	for _, g := range groups {
 		if hide := hides[g]; hide != nil && hide() {
@@ -370,7 +387,11 @@ func ResolvePortClashes(c model.Config, ask bool, accessible bool) (model.Config
 		k, _ := catalog.ServiceByID(s.ID)
 		for _, sp := range k.Ports {
 			sp := sp
-			slots = append(slots, slot{k.Name + " " + sp.Label, s.HostPort(sp.Port), func(v int) {
+			what := k.Name
+			if sp.Label != k.Name {
+				what += " " + sp.Label
+			}
+			slots = append(slots, slot{what, s.HostPort(sp.Port), func(v int) {
 				if s.HostPorts == nil {
 					s.HostPorts = map[int]int{}
 				}
@@ -416,7 +437,7 @@ func ResolvePortClashes(c model.Config, ask bool, accessible bool) (model.Config
 		err := prep(huh.NewForm(huh.NewGroup(
 			huh.NewNote().Title("Some ports are already in use").Description(strings.Join(lines, "\n")+"\n\nOnly the port on this computer changes; inside the box it stays the same."),
 			huh.NewConfirm().Title("Use the free ports instead?").Affirmative("Yes").Negative("No, keep mine").Value(&use),
-		)).WithTheme(huh.ThemeCharm()), accessible).Run()
+		)).WithTheme(ui.FormTheme()), accessible).Run()
 		if errors.Is(err, huh.ErrUserAborted) {
 			return c, nil, ErrAborted
 		}
@@ -440,7 +461,7 @@ func Confirm(title, desc string, def, accessible bool) (bool, error) {
 	v := def
 	err := prep(huh.NewForm(huh.NewGroup(
 		huh.NewConfirm().Title(title).Description(desc).Affirmative("Yes").Negative("No").Value(&v),
-	)).WithTheme(huh.ThemeCharm()), accessible).Run()
+	)).WithTheme(ui.FormTheme()), accessible).Run()
 	if errors.Is(err, huh.ErrUserAborted) {
 		return false, ErrAborted
 	}

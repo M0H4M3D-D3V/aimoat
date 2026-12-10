@@ -100,6 +100,9 @@ func run(o options, out io.Writer) error {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return fmt.Errorf("folder not found: %s", o.out)
 	}
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
+		ui.Width = w
+	}
 	ui.Header(out, version, f.Label())
 
 	start := model.Defaults(f.System)
@@ -196,7 +199,7 @@ func run(o options, out io.Writer) error {
 		}
 	}
 
-	ui.Summary(out, cfg, dir, readmeName)
+	ui.Summary(out, cfg, dir)
 	ui.Plan(out, plan, newFolders)
 	if o.dryRun {
 		fmt.Fprintln(out, "\n Dry run: nothing was written.")

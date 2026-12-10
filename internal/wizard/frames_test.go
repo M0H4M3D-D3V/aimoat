@@ -8,7 +8,6 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/huh"
 
 	"aimoat/internal/model"
 )
@@ -60,15 +59,15 @@ type keyStep struct {
 	keys []tea.KeyMsg
 }
 
-func key(t tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: t} }
+func keyOf(t tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: t} }
 
 var spaceKey = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
 
 // frames drives the real form and returns each distinct screen, as text.
 func frames(t *testing.T, w, h int, script []keyStep) (map[string]string, *answers) {
 	t.Helper()
-	groups, _, a, theme := build(model.Defaults(model.Windows), FolderStatus{}, false)
-	f := huh.NewForm(groups...).WithTheme(theme).WithWidth(w).WithHeight(h).WithShowHelp(true)
+	groups, _, a, theme, stepOf := build(model.Defaults(model.Windows), FolderStatus{}, false)
+	f := newShell(groups, stepOf, theme)
 	var m tea.Model = f
 	m = pump(m, runCmd(f.Init())...)
 	m = pump(m, tea.WindowSizeMsg{Width: w, Height: h})
@@ -83,8 +82,8 @@ func frames(t *testing.T, w, h int, script []keyStep) (map[string]string, *answe
 }
 
 func TestScreensRenderAndReveal(t *testing.T) {
-	enterK := key(tea.KeyEnter)
-	downK := key(tea.KeyDown)
+	enterK := keyOf(tea.KeyEnter)
+	downK := keyOf(tea.KeyDown)
 	script := []keyStep{
 		{"1 where", []tea.KeyMsg{enterK, enterK}},
 		{"2 folders", []tea.KeyMsg{enterK}},
@@ -107,18 +106,21 @@ func TestScreensRenderAndReveal(t *testing.T) {
 		want := map[string]string{
 			"1 where":      "Which system runs Docker?",
 			"2 folders":    "Create the missing folders now?",
-			"3 agents":     "3/8 · Agents",
+			"3 agents":     "Which agents?",
 			"3b providers": "Model providers",
-			"4 languages":  "4/8 · Languages",
-			"5 services":   "5/8 · Services",
+			"4 languages":  "always included",
+			"5 services":   "Cache and queues",
 			"5b postgres":  "Also open it on this computer?",
-			"6 ports":      "6/8 · App ports",
-			"7 internet":   "7/8 · Internet",
+			"6 ports":      "Your dev servers",
+			"7 internet":   "Git hosts you push to",
 			"8 resources":  "How much of this computer may the box use?",
 		}
 		for name, text := range want {
 			if !strings.Contains(got[name], text) {
 				t.Errorf("%dx%d screen %q doesn't show %q:\n%s", size[0], size[1], name, text, got[name])
+			}
+			if n := strings.Count(strings.TrimRight(got[name], "\n"), "\n") + 1; n > size[1] {
+				t.Errorf("%dx%d screen %q is %d lines tall", size[0], size[1], name, n)
 			}
 			for _, line := range strings.Split(got[name], "\n") {
 				if len([]rune(line)) > size[0] {

@@ -327,7 +327,7 @@ foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','window
     $os, $arch = $t.Split('/')
     $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
     $env:GOOS = $os; $env:GOARCH = $arch
-    go build -trimpath -ldflags "-s -w -X main.version=v0.2.0" -o $out .
+    go build -trimpath -ldflags "-s -w -X main.version=v0.3.0" -o $out .
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
@@ -335,7 +335,7 @@ Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
 } | Set-Content -Encoding ascii dist/SHA256SUMS
 ```
 
-**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.2.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.3.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
 
 The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
 
