@@ -117,6 +117,7 @@ func TestEveryServicePublishedWithDefaultsStillValidates(t *testing.T) {
 	for _, s := range catalog.Services {
 		c.Services = append(c.Services, model.Service{ID: s.ID, Version: s.Versions[0], Publish: !s.NoPublish})
 	}
+	c.EnsureDBPassword()
 	c.Normalize()
 	if err := c.Validate(); err == nil {
 		t.Fatal("expected clashes before resolving (MySQL/MariaDB, Redis/Valkey, search engines, Adminer/8080)")

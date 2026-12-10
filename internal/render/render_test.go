@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,6 +59,7 @@ func everything(system string) model.Config {
 	if system == model.Linux {
 		c.UID, c.GID = 1001, 1001
 	}
+	c.EnsureDBPassword()
 	resolve.Pin(&c, true, false)
 	return c
 }
@@ -280,7 +282,7 @@ func checkReadme(t *testing.T, c model.Config, r string) {
 	}
 	for _, s := range c.Services {
 		k, _ := catalog.ServiceByID(s.ID)
-		if !strings.Contains(r, k.Connect) {
+		if !strings.Contains(r, c.Expand(k.Connect)) {
 			t.Errorf("README doesn't show how to reach %s", k.Name)
 		}
 	}
@@ -343,5 +345,75 @@ func TestOverlappingSitesAreMerged(t *testing.T) {
 				t.Errorf("%s should be covered by a wildcard", s)
 			}
 		}
+	}
+}
+
+func TestDatabasePasswordAndWebClient(t *testing.T) {
+	c := everything(model.Linux)
+	if !regexp.MustCompile(`^[a-z]+-[a-z]+-[0-9]{2}$`).MatchString(c.DBPassword) {
+		t.Fatalf("password %q is not word-word-number", c.DBPassword)
+	}
+	seen := map[string]bool{}
+	for range 20 {
+		seen[model.NewPassword()] = true
+	}
+	if len(seen) < 15 {
+		t.Errorf("passwords repeat too often: %d different ones in 20", len(seen))
+	}
+	files, err := Files(c, "README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := load(t, files[0].Data)
+	env := func(svc, key string) string {
+		if v := p.Services[svc].Environment[key]; v != nil {
+			return *v
+		}
+		return ""
+	}
+	if env("mysql", "MYSQL_ROOT_PASSWORD") != c.DBPassword || env("mariadb", "MARIADB_ROOT_PASSWORD") != c.DBPassword {
+		t.Errorf("the databases don't get the setup's password")
+	}
+	if bytes.Contains(files[0].Data, []byte("EMPTY")) || bytes.Contains(files[0].Data, []byte(model.PasswordPlaceholder)) {
+		t.Errorf("compose.yaml still allows an empty password or has a placeholder left")
+	}
+	if env("phpmyadmin", "PMA_HOSTS") != "mysql,mariadb" {
+		t.Errorf("phpMyAdmin should offer both databases, got %q", env("phpmyadmin", "PMA_HOSTS"))
+	}
+	if !strings.Contains(string(files[1].Data), "password `"+c.DBPassword+"`") {
+		t.Errorf("README doesn't tell the database password")
+	}
+
+	// Only MySQL: phpMyAdmin opens straight on it. No database: it asks for a server.
+	c.Services = []model.Service{{ID: "mysql", Version: "8.4"}, {ID: "phpmyadmin", Version: "5", Publish: true}}
+	data, err := Compose(c, "README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = load(t, data)
+	if env("phpmyadmin", "PMA_HOST") != "mysql" {
+		t.Errorf("phpMyAdmin should point at mysql")
+	}
+	if !strings.Contains(*p.Services["gateway"].Environment["FORWARDS"], "8089:phpmyadmin:80") {
+		t.Errorf("phpMyAdmin isn't forwarded to localhost:8089")
+	}
+	c.Services = c.Services[1:]
+	c.DBPassword = ""
+	if data, err = Compose(c, "README.md"); err != nil {
+		t.Fatal(err)
+	}
+	p = load(t, data)
+	if env("phpmyadmin", "PMA_ARBITRARY") != "1" {
+		t.Errorf("phpMyAdmin without a database should ask for the server")
+	}
+
+	// A setup with a database but no password must be refused, not started open.
+	c.Services = []model.Service{{ID: "mysql", Version: "8.4"}}
+	if _, err := Compose(c, "README.md"); err == nil {
+		t.Errorf("a database without a password should not render")
+	}
+	c.DBPassword = `x" y`
+	if _, err := Compose(c, "README.md"); err == nil {
+		t.Errorf("an unsafe password should not render")
 	}
 }

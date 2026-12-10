@@ -68,6 +68,7 @@ type Config struct {
 	Providers  []string          `json:"providers,omitempty"`
 	Langs      []string          `json:"langs,omitempty"`
 	Services   []Service         `json:"services,omitempty"`
+	DBPassword string            `json:"dbPassword,omitempty"` // root password of MySQL and MariaDB
 	Ports      []Port            `json:"ports,omitempty"`
 	GitHosts   []string          `json:"gitHosts,omitempty"`
 	CustomGit  string            `json:"customGit,omitempty"`
@@ -157,6 +158,12 @@ func (c Config) Validate() error {
 		if !versionRE.MatchString(v) {
 			add("version %q for %s is not valid", v, k)
 		}
+	}
+	switch {
+	case c.DBPassword == "" && c.NeedsDBPassword():
+		add("the database password is missing")
+	case c.DBPassword != "" && (len(c.DBPassword) < 6 || len(c.DBPassword) > 40 || !passwordRE.MatchString(c.DBPassword)):
+		add("database password %q: use 6 to 40 lowercase letters and numbers, with - between words", c.DBPassword)
 	}
 	if c.UID < 0 || c.GID < 0 {
 		add("user and group IDs can't be negative")

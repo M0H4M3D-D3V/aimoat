@@ -103,8 +103,13 @@ func run(o options, out io.Writer) error {
 	ui.Header(out, version, f.Label())
 
 	start := model.Defaults(f.System)
+	keptPassword := ""
 	composePath := filepath.Join(dir, "compose.yaml")
 	if prev, ok := previous(composePath); ok {
+		// The databases here already store this password in their data, so it is
+		// kept even when the other answers are not.
+		start.DBPassword = prev.DBPassword
+		keptPassword = prev.DBPassword
 		use := true
 		if interactive {
 			if use, err = wizard.Confirm("Found an earlier AIMoat setup here", "Start from its answers? You can change any of them.", true, o.plain); err != nil {
@@ -125,6 +130,12 @@ func run(o options, out io.Writer) error {
 		Projects:  exists(filepath.Join(dir, "projects")),
 		AgentHome: exists(filepath.Join(dir, "agent-home")),
 	}
+	// Made before the questions, so the screens can show it. Different in every
+	// new setup; dropped again below if no database is chosen (an earlier one is kept,
+	// because the data of a removed database may still be there).
+	if start.DBPassword == "" {
+		start.DBPassword = model.NewPassword()
+	}
 	cfg, createFolders := start, true
 	if interactive {
 		res, err := wizard.Run(start, folders, o.plain)
@@ -132,6 +143,10 @@ func run(o options, out io.Writer) error {
 			return err
 		}
 		cfg, createFolders = res.Config, res.CreateFolders
+	}
+
+	if !cfg.NeedsDBPassword() {
+		cfg.DBPassword = keptPassword
 	}
 
 	// On Linux and WSL the box user must have your user ID to write to your folders.

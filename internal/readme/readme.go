@@ -134,7 +134,7 @@ func Markdown(c model.Config, guide string) string {
 				}
 				local = strings.Join(ps, ", ")
 			}
-			b.p("| %s | %s | `%s` | %s |", k.Name, s.Version, k.Connect, local)
+			b.p("| %s | %s | `%s` | %s |", k.Name, s.Version, c.Expand(k.Connect), local)
 		}
 		b.blank()
 		var snotes []string
@@ -148,7 +148,30 @@ func Markdown(c model.Config, guide string) string {
 			b.p("%s", strings.Join(snotes, "\n"))
 			b.blank()
 		}
-		b.p("Services have no passwords: they are for local development only, reachable from the box and, if published, from this computer.")
+		if c.NeedsDBPassword() {
+			var dbs []string
+			for _, s := range c.Services {
+				if s.ID == "mysql" || s.ID == "mariadb" {
+					k, _ := catalog.ServiceByID(s.ID)
+					dbs = append(dbs, k.Name)
+				}
+			}
+			db := strings.Join(dbs, " and ")
+			b.p("**%s login:** user `root`, password `%s`. The password was made for this setup and stays the same when you run the generator again. It is easy to remember, not strong: use it for local development only.", db, c.DBPassword)
+			b.blank()
+			b.p("The database saves the password the first time it starts. If its data was created earlier with another password (or none), the old one still applies. To start over with an empty database and this password, remove the service and its data:")
+			b.blank()
+			for _, s := range c.Services {
+				if s.ID == "mysql" || s.ID == "mariadb" {
+					b.code(sh, fmt.Sprintf("docker compose rm -sfv %s", s.ID))
+					b.code(sh, fmt.Sprintf("docker volume rm %s_%s-data", c.Name, s.ID))
+				}
+			}
+			b.code(sh, "docker compose up -d")
+			b.p("The other services have no passwords. All of them are for local development only, reachable from the box and, if published, from this computer.")
+		} else {
+			b.p("Services have no passwords: they are for local development only, reachable from the box and, if published, from this computer.")
+		}
 		b.blank()
 	}
 

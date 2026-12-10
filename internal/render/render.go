@@ -166,8 +166,17 @@ func newView(c model.Config, guide string) view {
 	v.ForwardList = strings.Join(fl, " ")
 	for _, s := range c.Services {
 		k, _ := catalog.ServiceByID(s.ID)
-		sv := serviceView{ID: k.ID, Name: k.Name, Image: k.Image, Version: s.Version, Connect: k.Connect,
-			Data: k.DataPath(s.Version), Env: sortedKV(k.Env)}
+		senv := map[string]string{}
+		for key, val := range k.Env {
+			senv[key] = c.Expand(val)
+		}
+		if k.EnvFor != nil {
+			for key, val := range k.EnvFor(noProxy[2:]) {
+				senv[key] = c.Expand(val)
+			}
+		}
+		sv := serviceView{ID: k.ID, Name: k.Name, Image: k.Image, Version: s.Version, Connect: c.Expand(k.Connect),
+			Data: k.DataPath(s.Version), Env: sortedKV(senv)}
 		if len(k.Command) > 0 {
 			q := make([]string, len(k.Command))
 			for i, a := range k.Command {

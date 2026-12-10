@@ -86,6 +86,9 @@ func Summary(w io.Writer, c model.Config, folder, guide string) {
 		svcs = []string{"none"}
 	}
 	row("Services", strings.Join(svcs, ", "))
+	if c.NeedsDBPassword() {
+		row("Database login", "root / "+c.DBPassword)
+	}
 	var ports []string
 	for _, f := range c.Forwards() {
 		if f.Target == "devbox" {

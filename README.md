@@ -32,12 +32,12 @@ curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh
 
 AIMoat doesn't run anything for you. It only **creates the setup files**. After that, you run them with Docker yourself, as with any normal Docker project: no AIMoat needed.
 
-```mermaid
-flowchart LR
-    A["1 · Run one command"] --> B["2 · Answer a few questions"]
-    B --> C["3 · Get compose.yaml<br/>+ a README for your setup"]
-    C --> D["4 · You run<br/>docker compose up"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/steps-dark.svg">
+    <img src="docs/steps-light.svg" width="924" alt="Four steps: run one command, answer a few questions, get compose.yaml and a README for your setup, then you run docker compose up">
+  </picture>
+</p>
 
 | AIMoat does | You do |
 |---|---|
@@ -119,33 +119,12 @@ In the box, it can't:
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph PC["💻 Your computer"]
-        direction TB
-        B["Browser"]
-        P["📁 projects/"]
-        H["📁 agent-home/"]
-    end
-
-    subgraph D["🐳 Docker"]
-        direction TB
-        BOX["<b>devbox</b><br/>agents · tools · dev servers"]
-        GW["<b>gateway</b><br/>allowlist · port forwarding"]
-        S["<b>services</b><br/>databases · queues · search"]
-    end
-
-    NET["🌐 Allowed sites"]
-    BLOCK["⛔ Everything else"]
-
-    P <--> BOX
-    H <--> BOX
-    BOX --> S
-    BOX --> GW
-    B -- "localhost" --> GW
-    GW --> NET
-    GW -.-> BLOCK
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+    <img src="docs/how-it-works-light.svg" width="940" alt="The devbox sees only projects/ and agent-home/, reaches services directly, and reaches the internet only through the gateway, which allows listed sites and blocks everything else. Your browser opens dev servers through the gateway on localhost.">
+  </picture>
+</p>
 
 | Part | What it is |
 |---|---|
@@ -192,7 +171,9 @@ Bun · Deno · Go · Rust · Java + Maven · PHP + Composer · Ruby · .NET · u
 | Cache & queues | Redis · Valkey · Memcached · RabbitMQ · Kafka |
 | Search | OpenSearch · Elasticsearch · Meilisearch |
 | Storage | SeaweedFS (S3-compatible) |
-| Dev tools | Mailpit (test email) · Adminer · pgAdmin |
+| Dev tools | Mailpit (test email) · Adminer · phpMyAdmin · pgAdmin |
+
+MySQL and MariaDB get a root password that is **easy to remember and different for every setup** (for example `brave-otter-42`). It is shown in the setup's README and stays the same when you run AIMoat again. With **phpMyAdmin** you manage those databases from your browser: choose "open it on this computer" and go to `http://localhost:8089`.
 
 ### Ports
 
@@ -346,7 +327,7 @@ foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','window
     $os, $arch = $t.Split('/')
     $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
     $env:GOOS = $os; $env:GOARCH = $arch
-    go build -trimpath -ldflags "-s -w -X main.version=v0.1.0" -o $out .
+    go build -trimpath -ldflags "-s -w -X main.version=v0.2.0" -o $out .
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
@@ -354,7 +335,7 @@ Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
 } | Set-Content -Encoding ascii dist/SHA256SUMS
 ```
 
-**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.1.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.2.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
 
 The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
 

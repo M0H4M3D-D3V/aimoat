@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 924 96" width="924" height="96" role="img" aria-label="AIMoat in four steps: run one command, answer a few questions, get compose.yaml and a README, then run docker compose up yourself" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<title>AIMoat in four steps: run one command, answer a few questions, get compose.yaml and a README, then run docker compose up yourself</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9198a1"/></marker></defs>
+<rect x="12" y="12" width="204" height="72" rx="8" fill="#0d1117" stroke="#656c76" stroke-width="1.5"/><text x="114" y="53" text-anchor="middle" font-size="15" font-weight="600" fill="#f0f6fc">1 · Run one command</text>
+<path d="M220 48H240" fill="none" stroke="#9198a1" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="244" y="12" width="204" height="72" rx="8" fill="#0d1117" stroke="#656c76" stroke-width="1.5"/><text x="346" y="53" text-anchor="middle" font-size="15" font-weight="600" fill="#f0f6fc">2 · Answer a few questions</text>
+<path d="M452 48H472" fill="none" stroke="#9198a1" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="476" y="12" width="204" height="72" rx="8" fill="#0d1117" stroke="#656c76" stroke-width="1.5"/><text x="578" y="44" text-anchor="middle" font-size="15" font-weight="600" fill="#f0f6fc">3 · Get compose.yaml</text><text x="578" y="63" text-anchor="middle" font-size="12.5" fill="#9198a1">+ a README for your setup</text>
+<path d="M684 48H704" fill="none" stroke="#9198a1" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="708" y="12" width="204" height="72" rx="8" fill="#0c2d6b" stroke="#4493f8" stroke-width="1.5"/><text x="810" y="44" text-anchor="middle" font-size="15" font-weight="600" fill="#f0f6fc">4 · You run</text><text x="810" y="63" text-anchor="middle" font-size="12.5" fill="#9198a1">docker compose up</text>
+</svg>

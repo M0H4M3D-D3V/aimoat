@@ -148,13 +148,13 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 		huh.NewGroup(
 			huh.NewMultiSelect[string]().Title(step(5, "Services")).
 				Description("Each runs in its own container on the internal network: no internet, reachable from\nthe box by name, data kept across rebuilds. space to select · / to filter · enter to continue").
-				Options(svcOpts...).Height(22).Value(&a.services),
+				Options(svcOpts...).Height(23).Value(&a.services),
 		),
 	}
 	for _, s := range catalog.Services {
 		s := s
 		var fields []huh.Field
-		fields = append(fields, huh.NewNote().Title(s.Name).Description(s.Connect))
+		fields = append(fields, huh.NewNote().Title(s.Name).Description(start.Expand(s.Connect)))
 		if len(s.Versions) > 1 {
 			var vo []huh.Option[string]
 			for _, v := range s.Versions {

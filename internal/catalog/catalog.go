@@ -3,6 +3,11 @@
 // each one needs.
 package catalog
 
+import (
+	"slices"
+	"strings"
+)
+
 // Install methods for agents.
 const (
 	NPM    = "npm"
@@ -24,14 +29,17 @@ type Agent struct {
 	Note    string // shown in the README
 }
 
-// Agents, in the order the generator shows them.
+// Agents, in the order the generator shows them. The sites are what each
+// agent needs from inside the box to sign in and work, without telemetry. They were
+// reviewed against the agents' documentation or source in December 2026; Cursor and
+// the closed-source agents could only be checked against their documentation.
 var Agents = []Agent{
 	{ID: "claude", Name: "Claude Code", Vendor: "Anthropic", Method: NPM, Package: "@anthropic-ai/claude-code", Command: "claude",
-		Sites: []string{".anthropic.com", ".claude.ai"}, Env: map[string]string{"DISABLE_AUTOUPDATER": "1"}},
+		Sites: []string{".anthropic.com", ".claude.ai", ".claude.com"}, Env: map[string]string{"DISABLE_AUTOUPDATER": "1"}},
 	{ID: "codex", Name: "Codex CLI", Vendor: "OpenAI", Method: NPM, Package: "@openai/codex", Command: "codex",
 		Sites: []string{"api.openai.com", "auth.openai.com", "chatgpt.com"}},
 	{ID: "gemini", Name: "Gemini CLI", Vendor: "Google", Method: NPM, Package: "@google/gemini-cli", Command: "gemini",
-		Sites: []string{"generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "accounts.google.com"}},
+		Sites: []string{"generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com", "accounts.google.com"}},
 	{ID: "copilot", Name: "GitHub Copilot CLI", Vendor: "GitHub", Method: NPM, Package: "@github/copilot", Command: "copilot",
 		Sites: []string{".githubcopilot.com", "api.github.com", "github.com"}},
 	{ID: "cursor", Name: "Cursor CLI", Vendor: "Cursor", Method: Script, Command: "cursor-agent",
@@ -43,26 +51,28 @@ var Agents = []Agent{
 		Sites: []string{".cursor.com", ".cursor.sh"},
 		Note:  "Installed with Cursor's script at build time (newest version, not pinned)."},
 	{ID: "opencode", Name: "OpenCode", Vendor: "SST", Method: NPM, Package: "opencode-ai", Command: "opencode",
-		Sites: []string{"opencode.ai", "models.dev"}, Note: "Works with any model provider; the allowed providers are listed under Internet access."},
+		Sites: []string{".opencode.ai", "models.dev"}, Note: "Works with any model provider; the allowed providers are listed under Internet access."},
 	{ID: "qwen", Name: "Qwen Code", Vendor: "Alibaba", Method: NPM, Package: "@qwen-code/qwen-code", Command: "qwen",
-		Sites: []string{"chat.qwen.ai", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"}},
+		Sites: []string{".qwen.ai", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}},
 	{ID: "amp", Name: "Amp", Vendor: "Sourcegraph", Method: NPM, Package: "@sourcegraph/amp", Command: "amp",
 		Sites: []string{".ampcode.com"}},
 	{ID: "crush", Name: "Crush", Vendor: "Charm", Method: NPM, Package: "@charmland/crush", Command: "crush",
-		Note: "Works with any model provider; the allowed providers are listed under Internet access."},
+		Sites: []string{"catwalk.charm.land"}, // provider list, fetched at startup
+		Note:  "Works with any model provider; the allowed providers are listed under Internet access."},
 	{ID: "auggie", Name: "Auggie", Vendor: "Augment Code", Method: NPM, Package: "@augmentcode/auggie", Command: "auggie",
 		Sites: []string{".augmentcode.com"}},
 	{ID: "kilo", Name: "Kilo Code CLI", Vendor: "Kilo Code", Method: NPM, Package: "@kilocode/cli", Command: "kilo",
-		Sites: []string{".kilocode.ai"}, Note: "Works with Kilo's gateway or any model provider listed under Internet access."},
+		Sites: []string{".kilo.ai", ".kiloapps.io", ".kilocode.ai", "models.dev"}, Note: "Works with Kilo's gateway or any model provider listed under Internet access."},
 	{ID: "cline", Name: "Cline CLI", Vendor: "Cline", Method: NPM, Package: "cline", Command: "cline",
-		Sites: []string{".cline.bot"}, Note: "Works with Cline's account or any model provider listed under Internet access."},
+		Sites: []string{".cline.bot", "api.workos.com"}, Note: "Works with Cline's account or any model provider listed under Internet access."},
 	{ID: "grok", Name: "Grok CLI", Vendor: "community (Vibe Kit)", Method: NPM, Package: "@vibe-kit/grok-cli", Command: "grok",
 		Sites: []string{"api.x.ai"}},
 	{ID: "goose", Name: "Goose", Vendor: "Block", Method: Script, Command: "goose",
 		Install: []string{
 			"curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | CONFIGURE=false GOOSE_BIN_DIR=/usr/local/bin bash",
 		},
-		Note: "Installed with Goose's script at build time (newest version, not pinned). Works with any model provider listed under Internet access."},
+		Sites: []string{"models.dev"}, // model list
+		Note:  "Installed with Goose's script at build time (newest version, not pinned). Works with any model provider listed under Internet access."},
 	{ID: "aider", Name: "Aider", Vendor: "open source", Method: PyPI, Package: "aider-chat", Command: "aider",
 		Note: "Works with any model provider; the allowed providers are listed under Internet access."},
 }
@@ -142,6 +152,7 @@ type Service struct {
 	Versions        []string // first is the default
 	Ports           []ServicePort
 	Env             map[string]string
+	EnvFor          func(chosen []string) map[string]string // extra settings that depend on the other chosen services
 	Command         []string
 	Data            string // data path inside the container ("" = nothing to keep)
 	DataFor         func(version string) string
@@ -173,12 +184,12 @@ var Services = []Service{
 		Connect: "postgres://postgres@postgres:5432/app (no password)"},
 	{ID: "mysql", Name: "MySQL", Group: "Databases", Image: "mysql", Versions: []string{"8.4"},
 		Ports: []ServicePort{{3306, "MySQL", 0}},
-		Env:   map[string]string{"MYSQL_ALLOW_EMPTY_PASSWORD": "yes", "MYSQL_DATABASE": "app"},
-		Data:  "/var/lib/mysql", Connect: "mysql://root@mysql:3306/app (no password)"},
+		Env:   map[string]string{"MYSQL_ROOT_PASSWORD": "{{DB_PASSWORD}}", "MYSQL_DATABASE": "app"},
+		Data:  "/var/lib/mysql", Connect: "mysql://root:{{DB_PASSWORD}}@mysql:3306/app"},
 	{ID: "mariadb", Name: "MariaDB", Group: "Databases", Image: "mariadb", Versions: []string{"11"},
 		Ports: []ServicePort{{3306, "MariaDB", 0}},
-		Env:   map[string]string{"MARIADB_ALLOW_EMPTY_ROOT_PASSWORD": "1", "MARIADB_DATABASE": "app"},
-		Data:  "/var/lib/mysql", Connect: "mysql://root@mariadb:3306/app (no password)"},
+		Env:   map[string]string{"MARIADB_ROOT_PASSWORD": "{{DB_PASSWORD}}", "MARIADB_DATABASE": "app"},
+		Data:  "/var/lib/mysql", Connect: "mysql://root:{{DB_PASSWORD}}@mariadb:3306/app"},
 	{ID: "mongodb", Name: "MongoDB", Group: "Databases", Image: "mongo", Versions: []string{"8.0"},
 		Ports: []ServicePort{{27017, "MongoDB", 0}}, Data: "/data/db", Connect: "mongodb://mongodb:27017 (no authentication)"},
 	{ID: "clickhouse", Name: "ClickHouse", Group: "Databases", Image: "clickhouse/clickhouse-server", Versions: []string{"25.8"},
@@ -247,7 +258,27 @@ var Services = []Service{
 		Ports: []ServicePort{{8025, "web inbox", 0}, {1025, "SMTP", 0}}, Connect: "SMTP mailpit:1025, inbox http://mailpit:8025"},
 	{ID: "adminer", Name: "Adminer (database web UI)", Group: "Dev tools", Image: "adminer", Versions: []string{"5"},
 		Ports: []ServicePort{{8080, "web UI", 8088}}, Connect: "http://adminer:8080",
-		Note: "Log in with a service name as the server, for example postgres."},
+		Note: "Log in with a service name as the server, for example postgres. For MySQL and MariaDB the user is root, with the password shown for them."},
+	{ID: "phpmyadmin", Name: "phpMyAdmin (MySQL web UI)", Group: "Dev tools", Image: "phpmyadmin", Versions: []string{"5"},
+		Ports: []ServicePort{{80, "web UI", 8089}},
+		Env:   map[string]string{"UPLOAD_LIMIT": "512M"},
+		EnvFor: func(chosen []string) map[string]string {
+			var hosts []string
+			for _, id := range []string{"mysql", "mariadb"} {
+				if slices.Contains(chosen, id) {
+					hosts = append(hosts, id)
+				}
+			}
+			switch len(hosts) {
+			case 0: // no database in this setup: ask for the server on the login page
+				return map[string]string{"PMA_ARBITRARY": "1"}
+			case 1:
+				return map[string]string{"PMA_HOST": hosts[0]}
+			}
+			return map[string]string{"PMA_HOSTS": strings.Join(hosts, ",")}
+		},
+		Connect: "http://phpmyadmin (log in as root with the database password)",
+		Note:    "Manages the MySQL and MariaDB services of this setup: browse and edit data, run SQL, import and export. Choose \"open it on this computer\" to use it from your browser."},
 	{ID: "pgadmin", Name: "pgAdmin", Group: "Dev tools", Image: "dpage/pgadmin4", Versions: []string{"9"},
 		Ports: []ServicePort{{80, "web UI", 5050}},
 		Env: map[string]string{
