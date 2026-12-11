@@ -252,7 +252,7 @@ func (c Config) Validate() error {
 				add("%s can only be used from inside the box", k.Name)
 			}
 			for _, sp := range k.Ports {
-				useHost(s.HostPort(sp.Port), fmt.Sprintf("%s %s", k.Name, sp.Label))
+				useHost(s.HostPort(sp.Port), k.PortName(sp))
 			}
 		}
 	}
@@ -412,7 +412,7 @@ func (c Config) Forwards() []Forward {
 		}
 		k, _ := catalog.ServiceByID(s.ID)
 		for _, sp := range k.Ports {
-			out = append(out, Forward{s.HostPort(sp.Port), s.ID, sp.Port, k.Name + " " + sp.Label})
+			out = append(out, Forward{s.HostPort(sp.Port), s.ID, sp.Port, k.PortName(sp)})
 		}
 	}
 	return out

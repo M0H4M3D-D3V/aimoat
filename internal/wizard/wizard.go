@@ -429,10 +429,7 @@ func ResolvePortClashes(c model.Config, ask bool, accessible bool) (model.Config
 		k, _ := catalog.ServiceByID(s.ID)
 		for _, sp := range k.Ports {
 			sp := sp
-			what := k.Name
-			if sp.Label != k.Name {
-				what += " " + sp.Label
-			}
+			what := k.PortName(sp)
 			slots = append(slots, slot{what, s.HostPort(sp.Port), func(v int) {
 				if s.HostPorts == nil {
 					s.HostPorts = map[int]int{}

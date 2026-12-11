@@ -210,8 +210,14 @@ configs:
       acl tls_and_ssh port 443 22
       acl web port 80 443 22
       acl CONNECT method CONNECT
+      # This computer and private networks (your LAN, Docker's own networks) are never a website.
+      acl this_computer dstdomain host.docker.internal gateway.docker.internal
+      acl private_net dst 0.0.0.0/8 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+      acl private_net dst 169.254.0.0/16 100.64.0.0/10 ::/128 ::1 fc00::/7 fe80::/10
       http_access deny !web
       http_access deny CONNECT !tls_and_ssh
+      http_access deny this_computer
+      http_access deny private_net
 {{- if .OpenInternet}}
       http_access allow all                # any website, on the web and SSH ports above
 {{- else}}

@@ -129,6 +129,7 @@ func TestGeneratedSetupsLoadAndKeepIsolation(t *testing.T) {
 				p := load(t, files[0].Data)
 				check(t, c, p)
 				squid := p.Configs["squid_conf"].Content
+				checkPrivateRefused(t, squid)
 				if c.OpenInternet() {
 					if _, ok := p.Configs["allowlist"]; ok || strings.Contains(squid, "allowlist") {
 						t.Errorf("an open box must not carry an allowlist")
@@ -237,6 +238,27 @@ func check(t *testing.T, c model.Config, p *types.Project) {
 	}
 }
 
+// checkPrivateRefused makes sure the proxy refuses this computer and private
+// networks before any rule that allows sites, in both internet modes.
+func checkPrivateRefused(t *testing.T, squid string) {
+	t.Helper()
+	for _, want := range []string{
+		"acl this_computer dstdomain host.docker.internal gateway.docker.internal",
+		"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1", "fc00::/7", "fe80::/10",
+		"http_access deny this_computer\n", "http_access deny private_net\n",
+	} {
+		if !strings.Contains(squid, want) {
+			t.Errorf("squid.conf lacks %q:\n%s", want, squid)
+		}
+	}
+	allow := strings.Index(squid, "http_access allow")
+	for _, deny := range []string{"http_access deny this_computer", "http_access deny private_net"} {
+		if i := strings.Index(squid, deny); i < 0 || allow < 0 || i > allow {
+			t.Errorf("%q must come before the first allow rule:\n%s", deny, squid)
+		}
+	}
+}
+
 func checkAllowlist(t *testing.T, content string) {
 	t.Helper()
 	var sites []string
@@ -332,6 +354,9 @@ func checkReadme(t *testing.T, c model.Config, r string) {
 		if !strings.Contains(r, "localhost:"+strconv.Itoa(f.Host)) {
 			t.Errorf("README doesn't show localhost:%d", f.Host)
 		}
+	}
+	if !strings.Contains(r, "http://host.docker.internal/\n") {
+		t.Errorf("README should check that this computer is refused through the proxy")
 	}
 	if c.System == model.Windows && !strings.Contains(r, "mkdir projects, agent-home") {
 		t.Errorf("Windows README should use the PowerShell mkdir")

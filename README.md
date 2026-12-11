@@ -112,6 +112,7 @@ In the box, it can't:
 |---|---|
 | Reading your SSH keys or personal files | The box only sees two folders: `projects/` and `agent-home/` |
 | Running code on your computer | Everything runs inside the box, as a normal user without admin rights |
+| Reaching your computer or home network | The gateway refuses `host.docker.internal` and private network addresses, in both internet modes |
 | Sending your data anywhere | Internet access goes through an allowlist (unless you choose to allow any website) |
 | Not knowing what happened | Every connection in or out is recorded, live and in `logs/`, where the box can't touch it |
 | Others opening your dev servers | Ports open on `localhost` only, never on your network |
@@ -334,6 +335,7 @@ curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh
 
 - **Allowed sites can still receive data.** Keep the allowlist short. With "any website", every site can.
 - **Only web and SSH connections leave the box.** Other kinds, such as a database on a remote server, are refused in both internet modes.
+- **Private network addresses are refused.** A Git server on your company network or VPN can't be reached from the box.
 - **The traffic records show sites, not content.** HTTPS hides what was sent.
 - **Everything in the box can read everything else in the box,** including the agents' sign-ins. Don't put production secrets there.
 - **Review the agents' work before merging.** You are the last check.
@@ -374,7 +376,7 @@ foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','window
     $os, $arch = $t.Split('/')
     $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
     $env:GOOS = $os; $env:GOARCH = $arch
-    go build -trimpath -ldflags "-s -w -X main.version=v0.5.0" -o $out .
+    go build -trimpath -ldflags "-s -w -X main.version=v0.5.1" -o $out .
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
@@ -382,7 +384,7 @@ Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
 } | Set-Content -Encoding ascii dist/SHA256SUMS
 ```
 
-**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.5.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.5.1`), then upload the 6 files and `SHA256SUMS` from `dist/`.
 
 The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
 

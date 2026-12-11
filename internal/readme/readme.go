@@ -65,6 +65,7 @@ func Markdown(c model.Config, guide string) string {
 		b.p("| Internet only where needed | The box has no direct route out. Its traffic goes through `gateway`, which allows only the sites listed below. |")
 	}
 	b.p("| Traffic is recorded | The gateway records every connection in or out, and keeps the records in `logs/` for %d days. The box can't see or change that folder. |", model.LogDays)
+	b.p("| This computer and your network stay out of reach | The gateway refuses `host.docker.internal` and private network addresses: this computer as Docker sees it, your home or office network, and Docker's own networks. |")
 	b.p("| Apps only on this computer | Published ports listen on `127.0.0.1`, so other machines on your network can't open them. |")
 	b.p("| Services stay inside | Databases and other services are on the box's internal network, with no internet access of their own. |")
 	b.blank()
@@ -519,7 +520,9 @@ func Markdown(c model.Config, guide string) string {
 		{"Websites work through the proxy (prints `200`)", `curl -sS -o /dev/null -w '%{http_code}\n' https://registry.npmjs.org/`},
 		otherSites,
 		{"There's no way around the proxy (fails)", "curl -sS -m 5 --noproxy '*' https://registry.npmjs.org/"},
-		{"This computer isn't reachable (fails)", "curl -sS -m 5 --noproxy '*' http://host.docker.internal:2375/_ping"},
+		{"This computer isn't reachable directly (fails)", "curl -sS -m 5 --noproxy '*' http://host.docker.internal:2375/_ping"},
+		{"This computer isn't reachable through the proxy either (prints `403`)", `curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://host.docker.internal/`},
+		{"Your local network isn't reachable through the proxy (prints `403`)", `curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://192.168.1.1/`},
 		{"No SSH keys except the ones you created in the box", "ls -a ~/.ssh"},
 	} {
 		b.p("%s:", ex[0])
@@ -535,6 +538,7 @@ func Markdown(c model.Config, guide string) string {
 	} else {
 		b.p("- **Allowed sites can still receive data.** GitHub, GitLab and npm accept uploads from anyone with an account. Keep the allowlist short.")
 	}
+	b.p("- **Private network addresses are refused.** A Git server or API on your company network or VPN can't be reached from the box.")
 	b.p("- **The traffic records show sites, not content.** HTTPS hides what was sent and received.")
 	b.p("- **Everything in the box can read everything else in the box,** including sign-ins and deploy keys. Keep keys per repository and revocable, and keep production secrets out of `projects/`.")
 	b.p("- **Your review is the last gate.** Read the diffs (especially CI files, lockfiles and package scripts) before merging.")

@@ -189,6 +189,15 @@ type ServicePort struct {
 	Host  int // default port on this computer when published; 0 means the same as Port
 }
 
+// PortName names one of a service's ports, e.g. "RabbitMQ web console". The
+// label is left out when the service name already says it ("MySQL", "Adminer (database web UI)").
+func (k Service) PortName(sp ServicePort) string {
+	if strings.Contains(k.Name, sp.Label) {
+		return k.Name
+	}
+	return k.Name + " " + sp.Label
+}
+
 // Service is a companion container on the box's internal network.
 type Service struct {
 	ID, Name, Group string
