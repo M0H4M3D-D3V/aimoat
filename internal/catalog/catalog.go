@@ -345,7 +345,127 @@ var Sizes = []Size{
 	{"none", "No limits", "", "", 0},
 }
 
+// Desktop is a light desktop environment, opened in a browser on this computer.
+type Desktop struct {
+	ID, Name, Hint string
+	Apt            []string // Ubuntu packages
+	Session        string   // command that starts the session
+}
+
+// Desktops offered. Only desktops that were built and opened in the box are listed:
+// XFCE was, in December 2026 (about 1.5 GB of disk and 0.5 GB of memory). LXQt and
+// MATE are candidates; add them here once each has been built and opened the same way.
+var Desktops = []Desktop{
+	{ID: "xfce", Name: "XFCE", Hint: "light and complete", Apt: []string{"xfce4", "xfce4-terminal"}, Session: "startxfce4"},
+}
+
+// DesktopBase is installed with every desktop: the screen server, the page that
+// shows it in a browser, and what desktop sessions expect to find.
+var DesktopBase = []string{"tigervnc-standalone-server", "tigervnc-tools", "novnc", "websockify", "dbus-x11", "xdg-utils"}
+
+// DesktopBoxPort is where the box serves the desktop page.
+const DesktopBoxPort = 6080
+
+// DesktopApp is a graphical app for the desktop.
+type DesktopApp struct {
+	ID, Name, Vendor string
+	Install          []string // Dockerfile RUN lines (root)
+	Command          string   // starts the app from a terminal in the desktop
+	Sites            []string // sites the app needs
+	Note             string   // shown in the README
+}
+
+// DesktopApps offered. Each comes from its vendor's own Linux download and was
+// installed in the box in December 2026 (all seven together add about 10 GB).
+// Opening each one on the desktop has not been checked yet.
+var DesktopApps = []DesktopApp{
+	{ID: "claude-desktop", Name: "Claude", Vendor: "Anthropic", Command: "claude-desktop",
+		Install: []string{
+			"curl -fsSLo /usr/share/keyrings/claude-desktop.asc https://downloads.claude.ai/claude-desktop/key.asc" +
+				` && echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" > /etc/apt/sources.list.d/claude-desktop.list` +
+				aptInstall("claude-desktop"),
+		},
+		Sites: []string{".anthropic.com", ".claude.ai", ".claude.com", ".claude.app", ".claudeusercontent.com", ".claudemcpcontent.com", "downloads.claude.ai"}},
+	{ID: "chatgpt", Name: "ChatGPT with Codex", Vendor: "OpenAI", Command: "chatgpt",
+		Install: []string{
+			`curl -fL -o /tmp/app.deb "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$(dpkg --print-architecture).deb"` + debInstall,
+		},
+		Sites: []string{".openai.com", ".chatgpt.com", ".oaistatic.com", ".oaiusercontent.com"}},
+	{ID: "opencode-desktop", Name: "OpenCode Desktop", Vendor: "SST", Command: "ai.opencode",
+		Install: []string{
+			`curl -fL -o /tmp/app.deb "https://github.com/anomalyco/opencode/releases/latest/download/opencode-desktop-linux-$(dpkg --print-architecture).deb"` + debInstall,
+		},
+		Sites: []string{".opencode.ai", "models.dev"},
+		Note:  "Works with any model provider; the allowed providers are listed under Internet access."},
+	{ID: "cursor-desktop", Name: "Cursor", Vendor: "Cursor", Command: "cursor",
+		Install: []string{
+			"curl -fsSLo /usr/share/keyrings/cursor.asc https://downloads.cursor.com/keys/anysphere.asc" +
+				` && echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/cursor.asc] https://downloads.cursor.com/aptrepo stable main" > /etc/apt/sources.list.d/cursor.list` +
+				aptInstall("cursor"),
+		},
+		Sites: []string{".cursor.com", ".cursor.sh", ".cursor-cdn.com", ".cursorapi.com"}},
+	{ID: "vscode", Name: "Visual Studio Code", Vendor: "Microsoft", Command: "code",
+		Install: []string{
+			`echo "code code/add-microsoft-repo boolean false" | debconf-set-selections` +
+				` && curl -fL -o /tmp/app.deb "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-` + archX64 + `"` + debInstall,
+		},
+		Sites: []string{"update.code.visualstudio.com", "code.visualstudio.com", "marketplace.visualstudio.com", ".gallery.vsassets.io",
+			".gallerycdn.vsassets.io", ".vscode-cdn.net", "vscode.download.prss.microsoft.com", ".vscode-unpkg.net"},
+		Note: "Extensions come from the Visual Studio Marketplace. An extension that talks to its own service needs that site added under Internet access."},
+	{ID: "kiro", Name: "Kiro", Vendor: "AWS", Command: "kiro",
+		Install: []string{
+			`curl -fsSL -o /tmp/app.json "https://prod.download.desktop.kiro.dev/stable/metadata-linux-` + archX64 + `-deb-stable.json"` +
+				` && curl -fL -o /tmp/app.deb "https://prod.download.desktop.kiro.dev/releases/stable/linux-` + archX64 + `/signed/` + kiroVersion +
+				`/deb/kiro-ide-` + kiroVersion + `-stable-linux-` + archX64 + `.deb"` + debInstall,
+		},
+		Sites: []string{".kiro.dev", "cognito-identity.us-east-1.amazonaws.com", ".awswaf.com", "q.us-east-1.amazonaws.com", "q.eu-central-1.amazonaws.com",
+			"open-vsx.org", "openvsx.eclipsecontent.org"}},
+	{ID: "goose-desktop", Name: "Goose Desktop", Vendor: "Block", Command: "/usr/bin/goose",
+		Install: []string{
+			`curl -fsSL -o /tmp/app.json https://api.github.com/repos/aaif-goose/goose/releases/latest` +
+				` && curl -fL -o /tmp/app.deb "https://github.com/aaif-goose/goose/releases/download/v` + gooseVersion + `/goose_` + gooseVersion + `_$(dpkg --print-architecture).deb"` + debInstall,
+		},
+		Sites: []string{"models.dev"},
+		Note:  "Works with any model provider listed under Internet access. The full path starts the app even when the Goose agent, which is also called goose, is installed."},
+}
+
+// Install lines may use $(command) but never a shell variable: Compose reads
+// $NAME and ${NAME} in its file as its own variables. These pieces stand in for them.
+const (
+	archX64      = `$(dpkg --print-architecture | sed s/amd64/x64/)`
+	kiroVersion  = `$(sed -n 's/.*"currentRelease":"\([^"]*\)".*/\1/p' /tmp/app.json)`
+	gooseVersion = `$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' /tmp/app.json)`
+)
+
+// debInstall installs the package downloaded to /tmp/app.deb and removes the download.
+const debInstall = " && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/app.deb" +
+	" && rm -f /tmp/app.deb /tmp/app.json && rm -rf /var/lib/apt/lists/*"
+
+// aptInstall installs a package from a repository added on the same line.
+func aptInstall(pkg string) string {
+	return " && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends " + pkg +
+		" && rm -rf /var/lib/apt/lists/*"
+}
+
 // Lookups.
+
+func DesktopByID(id string) (Desktop, bool) {
+	for _, d := range Desktops {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return Desktop{}, false
+}
+
+func DesktopAppByID(id string) (DesktopApp, bool) {
+	for _, a := range DesktopApps {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return DesktopApp{}, false
+}
 
 func AgentByID(id string) (Agent, bool) {
 	for _, a := range Agents {

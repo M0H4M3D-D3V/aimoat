@@ -70,11 +70,14 @@ func TestEnterAcceptsEveryDefault(t *testing.T) {
 	if !r.CreateFolders {
 		t.Errorf("missing folders should be created by default")
 	}
+	if c.OpenInternet() || c.Internet != "" || c.Desktop != "" {
+		t.Errorf("the defaults must be the allowlist and no desktop, got %q %q", c.Internet, c.Desktop)
+	}
 }
 
 func TestArrowKeysPickAnotherSystem(t *testing.T) {
 	start := model.Defaults(model.Windows)
-	r, err := drive(t, start, FolderStatus{Projects: true, AgentHome: true}, append([]string{down}, repeat(enter, 80)...))
+	r, err := drive(t, start, FolderStatus{Projects: true, AgentHome: true, Logs: true}, append([]string{down}, repeat(enter, 80)...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +106,7 @@ func TestEarlierAnswersSurviveTheForm(t *testing.T) {
 	start.CustomGit = "git.example.com"
 	start.Extra = []string{".example.com"}
 	start.Size = "large"
+	start.Internet, start.Desktop, start.DesktopPort, start.DesktopPassword = model.InternetOpen, "xfce", 6090, "otter427"
 	start.Normalize()
 	a := fromConfig(start)
 	got := a.toConfig(start)

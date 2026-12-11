@@ -70,6 +70,18 @@ func minimal(system string) model.Config {
 	return c
 }
 
+// openDesktop is a box that may reach any website and has every desktop app.
+func openDesktop(system, desktop string) model.Config {
+	c := minimal(system)
+	c.Internet = model.InternetOpen
+	c.Desktop = desktop
+	for _, a := range catalog.DesktopApps {
+		c.DesktopApps = append(c.DesktopApps, a.ID)
+	}
+	c.EnsureDesktopPassword()
+	return c
+}
+
 func load(t *testing.T, data []byte) *types.Project {
 	t.Helper()
 	dir := t.TempDir()
@@ -89,7 +101,14 @@ func load(t *testing.T, data []byte) *types.Project {
 
 func TestGeneratedSetupsLoadAndKeepIsolation(t *testing.T) {
 	for _, sys := range model.Systems {
-		for name, c := range map[string]model.Config{"minimal": minimal(sys.ID), "everything": everything(sys.ID)} {
+		cases := map[string]model.Config{"minimal": minimal(sys.ID), "everything": everything(sys.ID)}
+		for _, d := range catalog.Desktops {
+			cases["open-"+d.ID] = openDesktop(sys.ID, d.ID)
+			withList := openDesktop(sys.ID, d.ID)
+			withList.Internet = ""
+			cases["allowlist-"+d.ID] = withList
+		}
+		for name, c := range cases {
 			t.Run(sys.ID+"/"+name, func(t *testing.T) {
 				files, err := Files(c, "README.md")
 				if err != nil {
@@ -106,10 +125,25 @@ func TestGeneratedSetupsLoadAndKeepIsolation(t *testing.T) {
 				}
 				p := load(t, files[0].Data)
 				check(t, c, p)
-				checkAllowlist(t, p.Configs["allowlist"].Content)
+				squid := p.Configs["squid_conf"].Content
+				if c.OpenInternet() {
+					if _, ok := p.Configs["allowlist"]; ok || strings.Contains(squid, "allowlist") {
+						t.Errorf("an open box must not carry an allowlist")
+					}
+					if !strings.Contains(squid, "http_access allow all ") || !strings.Contains(squid, "http_access deny !web") {
+						t.Errorf("an open box must allow every site but keep the port rules:\n%s", squid)
+					}
+				} else {
+					checkAllowlist(t, p.Configs["allowlist"].Content)
+					if !strings.Contains(squid, "http_access allow allowlist\nhttp_access deny all") || strings.Contains(squid, "http_access allow all ") {
+						t.Errorf("an allowlist box must refuse everything else:\n%s", squid)
+					}
+				}
 				checkDockerfile(t, c, p.Services["devbox"].Build.DockerfileInline)
 				checkReadme(t, c, string(files[1].Data))
 				checkShell(t, p.Services["gateway"].Command)
+				checkLogs(t, c, p)
+				checkDesktop(t, c, p, string(files[1].Data))
 			})
 		}
 	}
@@ -237,6 +271,10 @@ func checkDockerfile(t *testing.T, c model.Config, df string) {
 	if !strings.HasSuffix(strings.TrimSpace(df), "USER pwuser") {
 		t.Errorf("the image must end as the normal user")
 	}
+	// Compose and its builder read $NAME, ${NAME} and %{...} as their own; only $(command) is safe.
+	if m := regexp.MustCompile(`\$[^(]|%\{`).FindString(df); m != "" {
+		t.Errorf("the Dockerfile uses %q, which Compose would replace; use $(command) instead", m)
+	}
 	if strings.Contains(df, "{{V}}") {
 		t.Errorf("a version placeholder was left in the Dockerfile")
 	}
@@ -299,6 +337,86 @@ func checkReadme(t *testing.T, c model.Config, r string) {
 	}
 }
 
+// checkLogs: the gateway stores the traffic records where the box can't reach them.
+func checkLogs(t *testing.T, c model.Config, p *types.Project) {
+	t.Helper()
+	gw := p.Services["gateway"]
+	if len(gw.Volumes) != 1 || gw.Volumes[0].Type != "bind" || gw.Volumes[0].Target != "/logs" || !strings.HasSuffix(filepath.ToSlash(gw.Volumes[0].Source), "/logs") {
+		t.Errorf("gateway mounts %v, want only ./logs", gw.Volumes)
+	}
+	for _, v := range p.Services["devbox"].Volumes {
+		if strings.Contains(v.Source, "logs") || v.Target == "/logs" {
+			t.Errorf("the box must not see the traffic records")
+		}
+	}
+	script := gw.Command[2]
+	for _, want := range []string{"/logs/traffic-", "-mtime +" + strconv.Itoa(model.LogDays), "accepting connection", "squid -N"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("gateway script lacks %q", want)
+		}
+	}
+	if !strings.Contains(p.Configs["squid_conf"].Content, "access_log stdio:/dev/stdout aimoat") {
+		t.Errorf("squid doesn't use the record format")
+	}
+	linux := c.System == model.Linux || c.System == model.WindowsWSL
+	if numeric := regexp.MustCompile(`^[0-9]+:[0-9]+$`).MatchString(gw.User); numeric != linux {
+		t.Errorf("gateway user %q on %s: it must be your user ID on Linux, so it can write to logs/", gw.User, c.System)
+	}
+}
+
+// checkDesktop: the desktop is opened through the gateway on this computer only.
+func checkDesktop(t *testing.T, c model.Config, p *types.Project, r string) {
+	t.Helper()
+	box := p.Services["devbox"]
+	fw := *p.Services["gateway"].Environment["FORWARDS"]
+	target := ":devbox:" + strconv.Itoa(catalog.DesktopBoxPort)
+	if c.Desktop == "" {
+		if len(box.Command) != 2 || strings.Contains(fw, target) || strings.Contains(r, "### Desktop") {
+			t.Errorf("a box without a desktop must not start or publish one")
+		}
+		return
+	}
+	d, _ := catalog.DesktopByID(c.Desktop)
+	if !strings.Contains(fw, strconv.Itoa(c.DesktopHostPort())+target) {
+		t.Errorf("the desktop isn't forwarded: %q", fw)
+	}
+	if len(box.Command) != 3 || !strings.Contains(box.Command[2], d.Session) || !strings.Contains(box.Command[2], "$DESKTOP_PASSWORD") {
+		t.Fatalf("the box doesn't start the %s desktop: %v", d.Name, box.Command)
+	}
+	if !strings.Contains(box.Command[2], "-localhost") {
+		t.Errorf("the screen server must listen inside the box only")
+	}
+	checkShell2(t, box.Command[2])
+	if box.Environment["DESKTOP_PASSWORD"] == nil || *box.Environment["DESKTOP_PASSWORD"] != c.DesktopPassword || len(c.DesktopPassword) != 8 {
+		t.Errorf("desktop password %q isn't set or isn't 8 characters", c.DesktopPassword)
+	}
+	df := box.Build.DockerfileInline
+	for _, pkg := range append(slices.Clone(catalog.DesktopBase), d.Apt...) {
+		if !strings.Contains(df, pkg) {
+			t.Errorf("Dockerfile doesn't install %s", pkg)
+		}
+	}
+	for _, a := range catalog.DesktopApps {
+		if c.HasDesktopApp(a.ID) && (!strings.Contains(df, a.Install[0]) || !strings.Contains(r, "`"+a.Command+"`")) {
+			t.Errorf("%s isn't installed or isn't in the README", a.Name)
+		}
+	}
+	if !strings.Contains(r, "`"+c.DesktopPassword+"`") || !strings.Contains(r, d.Name) {
+		t.Errorf("README doesn't tell how to open the desktop")
+	}
+}
+
+func checkShell2(t *testing.T, script string) {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		return
+	}
+	if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
+		t.Errorf("script has a syntax error: %v\n%s", err, out)
+	}
+}
+
 // checkShell syntax-checks the gateway script with a POSIX shell, when one exists.
 func checkShell(t *testing.T, cmd types.ShellCommand) {
 	t.Helper()
@@ -315,8 +433,43 @@ func checkShell(t *testing.T, cmd types.ShellCommand) {
 	}
 }
 
+func TestSetupsFromBeforeTheNewChoicesKeepTheAllowlist(t *testing.T) {
+	old := `{"version":1,"name":"devbox","system":"linux","agents":["claude"],"size":"medium","playwright":"1.65.2","versions":{"claude":"2.1.0"}}`
+	c, err := model.FromJSON(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OpenInternet() || c.Desktop != "" {
+		t.Fatalf("an earlier setup must stay on the allowlist without a desktop")
+	}
+	data, err := Compose(c, "README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := load(t, data)
+	if _, ok := p.Configs["allowlist"]; !ok {
+		t.Errorf("an earlier setup lost its allowlist")
+	}
+	// Unknown modes and a desktop without a password are refused.
+	c.Internet = "everything"
+	if _, err := Compose(c, "README.md"); err == nil {
+		t.Errorf("an unknown internet mode should not render")
+	}
+	c.Internet, c.Desktop = "", "xfce"
+	if _, err := Compose(c, "README.md"); err == nil {
+		t.Errorf("a desktop without a password should not render")
+	}
+	c.EnsureDesktopPassword()
+	c.Ports = []model.Port{{Box: catalog.DesktopBoxPort, Host: 7000}}
+	if _, err := Compose(c, "README.md"); err == nil {
+		t.Errorf("an app on the desktop's port inside the box should not render")
+	}
+}
+
 func TestAnswersRoundTripThroughCompose(t *testing.T) {
 	c := everything(model.Linux)
+	c.Internet, c.Desktop, c.DesktopPort = model.InternetOpen, "xfce", 6090
+	c.EnsureDesktopPassword()
 	data, err := Compose(c, "README.md")
 	if err != nil {
 		t.Fatal(err)

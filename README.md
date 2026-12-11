@@ -41,9 +41,9 @@ AIMoat doesn't run anything for you. It only **creates the setup files**. After 
 
 | AIMoat does | You do |
 |---|---|
-| Asks what you need: agents, languages, services, ports | Read the generated setup (it's plain Docker Compose) |
+| Asks what you need: agents, languages, services, ports, internet, desktop | Read the generated setup (it's plain Docker Compose) |
 | Writes `compose.yaml` and a `README.md` for your setup | Start it with `docker compose up -d --build` |
-| Creates the `projects/` and `agent-home/` folders, if you agree | Work inside the box, and change or rerun the setup anytime |
+| Creates the `projects/`, `agent-home/` and `logs/` folders, if you agree | Work inside the box, and change or rerun the setup anytime |
 
 ---
 
@@ -112,7 +112,8 @@ In the box, it can't:
 |---|---|
 | Reading your SSH keys or personal files | The box only sees two folders: `projects/` and `agent-home/` |
 | Running code on your computer | Everything runs inside the box, as a normal user without admin rights |
-| Sending your data anywhere | Internet access goes through an allowlist, and every request is logged |
+| Sending your data anywhere | Internet access goes through an allowlist (unless you choose to allow any website) |
+| Not knowing what happened | Every connection in or out is recorded, live and in `logs/`, where the box can't touch it |
 | Others opening your dev servers | Ports open on `localhost` only, never on your network |
 
 ---
@@ -129,18 +130,18 @@ In the box, it can't:
 | Part | What it is |
 |---|---|
 | **devbox** | Your working box: Node.js, Python, Playwright with browsers, your languages and agents. It runs as a normal user, with no direct route to the internet. |
-| **gateway** | The box's only door. It lets the box reach only allowed sites, and makes your dev servers available at `localhost`. |
+| **gateway** | The box's only door. It lets the box reach only allowed sites (or any website, if you choose that), makes your dev servers available at `localhost`, and records every connection. |
 | **services** | Databases and other tools you choose. Each runs in its own container, reachable from the box by name, with no internet. |
 
 ---
 
 ## What you can choose
 
-The setup has 8 short screens, then a review. Nothing is written until you confirm.
+The setup has 9 short screens, then a review. Nothing is written until you confirm.
 
 ```text
- 1 Where       →  2 Folders  →  3 Agents     →  4 Languages
- 5 Services    →  6 Ports    →  7 Internet   →  8 Resources  →  Review
+ 1 Where     →  2 Folders  →  3 Agents    →  4 Languages  →  5 Services
+ 6 Ports     →  7 Internet →  8 Desktop   →  9 Resources  →  Review
 ```
 
 ### Agents
@@ -179,6 +180,37 @@ MySQL and MariaDB get a root password that is **easy to remember and different f
 
 Ready-made choices for common tools (Next.js, Vite, Angular, Django, FastAPI, Storybook, Jupyter and more), plus any port you type. Ports already in use are detected, and a free one is suggested.
 
+### Internet
+
+| Choice | What the box can reach |
+|---|---|
+| **Only allowed sites** (recommended) | The sites your agents, languages and Git hosts need, plus any you add. Everything else is refused. |
+| **Any website** | Every site, on the web and SSH ports. Nothing stops data from being sent out; it is only recorded. |
+
+Either way, the box has no direct route out: everything goes through the gateway and is recorded.
+
+### Desktop (optional)
+
+By default the box is terminal-only. If an app needs a window, choose a light desktop and open it **in your browser**:
+
+| Desktop | |
+|---|---|
+| None (recommended) | Terminal only, as before |
+| XFCE | Light and complete: about 1.5 GB of disk and 0.5 GB of memory |
+
+The desktop runs inside the box, so the apps you start there are as isolated as the agents. It opens on `localhost` only, with a password made for your setup; the setup's README shows both.
+
+With a desktop you can also pick apps to install in it:
+
+| App | Vendor | | App | Vendor |
+|---|---|---|---|---|
+| Claude | Anthropic | | Visual Studio Code | Microsoft |
+| ChatGPT with Codex | OpenAI | | Kiro | AWS |
+| OpenCode Desktop | SST | | Goose Desktop | Block |
+| Cursor | Cursor | | | |
+
+Each app comes from its vendor's own Linux download, and adds the sites it needs to the allowlist. A web browser is included in the desktop, so the apps can sign in.
+
 ---
 
 ## What it creates
@@ -188,7 +220,8 @@ your-folder/
 ├── compose.yaml    ← the whole setup
 ├── README.md       ← a guide to YOUR setup, with every command
 ├── projects/       ← your code
-└── agent-home/     ← agents' settings, sign-ins and history (keep private)
+├── agent-home/     ← agents' settings, sign-ins and history (keep private)
+└── logs/           ← traffic records, one file per day (the box can't see it)
 ```
 
 - **The setup's `README.md`** lists exactly what you chose, how to connect to each service, and the commands for your system.
@@ -218,11 +251,21 @@ Stop the box:
 docker compose stop
 ```
 
-See which sites the box contacted:
+Watch the traffic live, in and out:
 
 ```sh
-docker compose logs gateway
+docker compose logs -f gateway
 ```
+
+The same records are stored in `logs/`, one file per day, kept for 30 days:
+
+```text
+2026-12-11 09:14:02 OUT TCP_TUNNEL/200 CONNECT registry.npmjs.org:443 48211
+2026-12-11 09:14:09 OUT TCP_DENIED/403 CONNECT example.com:443 3871
+2026-12-11 09:15:40 IN  localhost:3000 -> devbox:3000
+```
+
+`OUT` is a request from the box to the internet; `IN` is this computer opening one of the box's ports. For HTTPS sites the record shows the site, not the content.
 
 Apply changes after editing `compose.yaml`:
 
@@ -287,7 +330,9 @@ curl -fsSL https://raw.githubusercontent.com/M0H4M3D-D3V/aimoat/main/run.sh | sh
 
 ## Limits
 
-- **Allowed sites can still receive data.** Keep the allowlist short.
+- **Allowed sites can still receive data.** Keep the allowlist short. With "any website", every site can.
+- **Only web and SSH connections leave the box.** Other kinds, such as a database on a remote server, are refused in both internet modes.
+- **The traffic records show sites, not content.** HTTPS hides what was sent.
 - **Everything in the box can read everything else in the box,** including the agents' sign-ins. Don't put production secrets there.
 - **Review the agents' work before merging.** You are the last check.
 - **A container is not a virtual machine.** For untrusted code, run Docker inside a VM.
@@ -327,7 +372,7 @@ foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','window
     $os, $arch = $t.Split('/')
     $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
     $env:GOOS = $os; $env:GOARCH = $arch
-    go build -trimpath -ldflags "-s -w -X main.version=v0.3.0" -o $out .
+    go build -trimpath -ldflags "-s -w -X main.version=v0.4.0" -o $out .
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
@@ -335,7 +380,7 @@ Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
 } | Set-Content -Encoding ascii dist/SHA256SUMS
 ```
 
-**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.3.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.4.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
 
 The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
 

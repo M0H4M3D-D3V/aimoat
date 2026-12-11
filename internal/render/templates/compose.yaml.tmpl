@@ -3,11 +3,19 @@
 # The box can only reach:
 #   - ./projects    your code, at /workspace/projects
 #   - ./agent-home  the agents' own home: settings, sign-ins, history, SSH deploy keys
+{{- if .OpenInternet}}
+#   - any website, through "gateway" (web and SSH ports only)
+{{- else}}
 #   - the internet sites in the allowlist below, through "gateway"
+{{- end}}
+# Every connection in or out is recorded in ./logs for {{.LogDays}} days.
 #
 # Start:   docker compose up -d --build
 # Enter:   docker compose exec devbox bash
-# Sites the box contacted:   docker compose logs gateway
+{{- if .Desktop}}
+# Desktop: http://localhost:{{.DesktopHostPort}}  (password: {{.DesktopPassword}})
+{{- end}}
+# Live traffic:   docker compose logs -f gateway
 #
 # See {{.GuideName}} for everything that's configured and how to use it.
 # Run the generator again in this folder to change it.
@@ -43,6 +51,11 @@ services:
       NO_PROXY: {{.NoProxy}}
       no_proxy: {{.NoProxy}}
       NODE_USE_ENV_PROXY: "1"             # makes Node's built-in fetch use the proxy
+{{- if .Desktop}}
+      DISPLAY: ":1"                       # windows opened from a shell appear on the desktop
+      ELECTRON_DISABLE_SANDBOX: "1"       # desktop apps can't build their own inner sandbox here; the box is the wall
+      DESKTOP_PASSWORD: "{{.DesktopPassword}}"
+{{- end}}
 {{- range .BoxEnv}}
       {{.K}}: "{{.V}}"
 {{- end}}
@@ -50,17 +63,36 @@ services:
       - ./projects:/workspace/projects
       - ./agent-home:/home/pwuser
     working_dir: /workspace/projects
+{{- if .Desktop}}
+    # Starts the desktop and the page that shows it, then waits like a box without one.
+    command:
+      - sh
+      - -c
+      - |
+        unlink /tmp/.X1-lock 2>/dev/null; unlink /tmp/.X11-unix/X1 2>/dev/null
+        umask 077
+        printf '%s\n' "$$DESKTOP_PASSWORD" | tigervncpasswd -f > /tmp/.desktop-pass
+        umask 022
+        Xtigervnc :1 -geometry 1440x900 -depth 24 -rfbport 5901 -localhost \
+          -rfbauth /tmp/.desktop-pass -AlwaysShared > /tmp/desktop-screen.log 2>&1 &
+        websockify --web /usr/share/novnc {{.DesktopBoxPort}} 127.0.0.1:5901 > /tmp/desktop-page.log 2>&1 &
+        sleep 1
+        cd "$$HOME" && dbus-launch --exit-with-session {{.DesktopSession}} > /tmp/desktop-session.log 2>&1 &
+        exec sleep infinity
+{{- else}}
     command: sleep infinity
+{{- end}}
     restart: unless-stopped
 
-  # The only way out of the box: an allowlist web proxy, plus forwarding of the
+  # The only way out of the box: {{if .OpenInternet}}a web proxy{{else}}an allowlist web proxy{{end}}, plus forwarding of the
   # published ports so you can open them on this computer (127.0.0.1 only).
+  # It records every connection, in or out, on screen and in ./logs.
   gateway:
     build:
       dockerfile_inline: |
         FROM alpine:3
         RUN apk add --no-cache squid socat
-    user: squid
+    user: "{{.GatewayUser}}"
     init: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -74,19 +106,35 @@ services:
       - "127.0.0.1:{{.Host}}:{{.Host}}"   # {{.Label}}
 {{- end}}
 {{- end}}
+    volumes:
+      - ./logs:/logs                      # traffic records; the box can't see this folder
     configs:
       - source: squid_conf
         target: /etc/squid/squid.conf
+{{- if not .OpenInternet}}
       - source: allowlist
         target: /etc/squid/allowlist.txt
+{{- end}}
     command:
       - sh
       - -c
       - |
+        # keep: show each record and add it to today's file in /logs.
+        if touch /logs/.writable 2>/dev/null; then
+          unlink /logs/.writable
+          keep() { awk '{ print; fflush(); f = "/logs/traffic-" $$1 ".log"; print >> f; close(f) }'; }
+          ( while :; do find /logs -name 'traffic-*.log' -mtime +{{.LogDays}} -delete; sleep 86400; done ) &
+        else
+          echo "logs/ is missing or not writable: traffic is shown here but not stored" >&2
+          keep() { cat; }
+        fi
         for f in $$FORWARDS; do
-          socat TCP-LISTEN:$${f%%:*},fork,reuseaddr TCP:$${f#*:} &
+          socat -d -d TCP-LISTEN:$${f%%:*},fork,reuseaddr TCP:$${f#*:} 2>&1 \
+            | awk -v port="$${f%%:*}" -v to="$${f#*:}" \
+                '/accepting connection/ { gsub("/", "-", $$1); print $$1, $$2, "IN  localhost:" port " -> " to; fflush() }' \
+            | keep &
         done
-        exec squid -N -f /etc/squid/squid.conf
+        squid -N -f /etc/squid/squid.conf | keep
     restart: unless-stopped
 {{- range .Services}}
 
@@ -126,6 +174,7 @@ volumes:
 {{- end}}
 
 configs:
+{{- if not .OpenInternet}}
   # Sites the box may reach. One per line; a leading dot also allows subdomains.
   # After editing:  docker compose up -d --force-recreate gateway
   allowlist:
@@ -137,18 +186,27 @@ configs:
 {{- end}}
 {{- end}}
 
+{{- end}}
   squid_conf:
     content: |
       http_port 3128
       pid_filename none
       cache deny all
-      access_log stdio:/dev/stdout
+      # One record per request: date, time, OUT, result, method, site, bytes back.
+      logformat aimoat %{%Y-%m-%d %H:%M:%S}tl OUT %Ss/%03>Hs %rm %ru %<st
+      access_log stdio:/dev/stdout aimoat
       cache_log /dev/stderr
+{{- if not .OpenInternet}}
       acl allowlist dstdomain "/etc/squid/allowlist.txt"
+{{- end}}
       acl tls_and_ssh port 443 22
       acl web port 80 443 22
       acl CONNECT method CONNECT
       http_access deny !web
       http_access deny CONNECT !tls_and_ssh
+{{- if .OpenInternet}}
+      http_access allow all                # any website, on the web and SSH ports above
+{{- else}}
       http_access allow allowlist
       http_access deny all
+{{- end}}

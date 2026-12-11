@@ -1,5 +1,5 @@
 // AIMoat generates a Docker Compose setup for an isolated AI coding box:
-// compose.yaml, a README.md describing it, and (if you agree) the two working
+// compose.yaml, a README.md describing it, and (if you agree) the three working
 // folders. It never runs Docker and never writes outside the chosen folder.
 package main
 
@@ -132,6 +132,7 @@ func run(o options, out io.Writer) error {
 	folders := wizard.FolderStatus{
 		Projects:  exists(filepath.Join(dir, "projects")),
 		AgentHome: exists(filepath.Join(dir, "agent-home")),
+		Logs:      exists(filepath.Join(dir, "logs")),
 	}
 	// Made before the questions, so the screens can show it. Different in every
 	// new setup; dropped again below if no database is chosen (an earlier one is kept,
@@ -151,6 +152,7 @@ func run(o options, out io.Writer) error {
 	if !cfg.NeedsDBPassword() {
 		cfg.DBPassword = keptPassword
 	}
+	cfg.EnsureDesktopPassword()
 
 	// On Linux and WSL the box user must have your user ID to write to your folders.
 	cfg.UID, cfg.GID = 0, 0
@@ -197,6 +199,9 @@ func run(o options, out io.Writer) error {
 		if !folders.AgentHome {
 			newFolders = append(newFolders, "agent-home")
 		}
+		if !folders.Logs {
+			newFolders = append(newFolders, "logs")
+		}
 	}
 
 	ui.Summary(out, cfg, dir)
@@ -220,8 +225,8 @@ func run(o options, out io.Writer) error {
 	}
 	for _, nf := range newFolders {
 		mode := os.FileMode(0o755)
-		if nf == "agent-home" {
-			mode = 0o700 // sign-ins and conversations
+		if nf == "agent-home" || nf == "logs" {
+			mode = 0o700 // sign-ins and conversations; the sites the box contacted
 		}
 		if err := os.Mkdir(filepath.Join(dir, nf), mode); err != nil && !os.IsExist(err) {
 			return fmt.Errorf("creating %s: %w", nf, err)
@@ -232,6 +237,6 @@ func run(o options, out io.Writer) error {
 	for _, b := range backups {
 		ui.OK(out, "Kept the old copy as "+filepath.Base(b))
 	}
-	ui.Next(out, cfg, readmeName, exists(filepath.Join(dir, "projects")) && exists(filepath.Join(dir, "agent-home")))
+	ui.Next(out, cfg, readmeName, exists(filepath.Join(dir, "projects")) && exists(filepath.Join(dir, "agent-home")) && exists(filepath.Join(dir, "logs")))
 	return nil
 }

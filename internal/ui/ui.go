@@ -172,7 +172,7 @@ func Summary(w io.Writer, c model.Config, folder string) {
 
 	var ports []string
 	for _, f := range c.Forwards() {
-		if f.Target == "devbox" {
+		if f.Target == "devbox" && f.Label != "desktop" {
 			if f.Host == f.Port {
 				ports = append(ports, fmt.Sprint(f.Port))
 			} else {
@@ -189,7 +189,24 @@ func Summary(w io.Writer, c model.Config, folder string) {
 	}
 	var last []string
 	last = append(last, kv("App ports", wrapList(ports, valW)...)...)
-	last = append(last, kv("Internet", fmt.Sprintf("%d allowed sites", n)+dim.Render(" · everything else blocked"))...)
+	if c.OpenInternet() {
+		last = append(last, kv("Internet", "any website"+dim.Render(" · web and SSH ports only"))...)
+	} else {
+		last = append(last, kv("Internet", fmt.Sprintf("%d allowed sites", n)+dim.Render(" · everything else blocked"))...)
+	}
+	last = append(last, kv("Traffic", "recorded in logs/"+dim.Render(fmt.Sprintf(" · kept %d days", model.LogDays)))...)
+	if d, ok := catalog.DesktopByID(c.Desktop); ok {
+		last = append(last, kv("Desktop", d.Name+" "+link.Render(fmt.Sprintf("http://localhost:%d", c.DesktopHostPort()))+dim.Render(" · password ")+key.Render(c.DesktopPassword))...)
+		var apps []string
+		for _, a := range catalog.DesktopApps {
+			if c.HasDesktopApp(a.ID) {
+				apps = append(apps, a.Name)
+			}
+		}
+		if len(apps) > 0 {
+			last = append(last, kv("Apps", wrapList(apps, valW)...)...)
+		}
+	}
 	if s, ok := catalog.SizeByID(c.Size); ok {
 		last = append(last, kv("Size", s.Name)...)
 	}
@@ -225,9 +242,9 @@ func Next(w io.Writer, c model.Config, readmeName string, foldersReady bool) {
 	var steps [][2]string
 	if !foldersReady {
 		if c.System == model.Windows {
-			steps = append(steps, [2]string{"mkdir projects, agent-home", ""})
+			steps = append(steps, [2]string{"mkdir projects, agent-home, logs -Force", ""})
 		} else {
-			steps = append(steps, [2]string{"mkdir -p projects agent-home", ""})
+			steps = append(steps, [2]string{"mkdir -p projects agent-home logs", ""})
 		}
 	}
 	steps = append(steps,
@@ -248,6 +265,9 @@ func Next(w io.Writer, c model.Config, readmeName string, foldersReady bool) {
 	}
 
 	var pages [][3]string
+	if d, ok := catalog.DesktopByID(c.Desktop); ok {
+		pages = append(pages, [3]string{d.Name + " desktop", fmt.Sprintf("http://localhost:%d", c.DesktopHostPort()), "password " + c.DesktopPassword})
+	}
 	loginShown := false
 	for _, s := range c.Services {
 		if !s.Publish {

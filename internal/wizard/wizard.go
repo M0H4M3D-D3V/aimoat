@@ -22,8 +22,10 @@ var ErrAborted = errors.New("cancelled: nothing was written")
 
 // FolderStatus tells the wizard which working folders already exist.
 type FolderStatus struct {
-	Projects, AgentHome bool
+	Projects, AgentHome, Logs bool
 }
+
+func (f FolderStatus) all() bool { return f.Projects && f.AgentHome && f.Logs }
 
 // Result is the outcome of the questions.
 type Result struct {
@@ -41,17 +43,22 @@ type answers struct {
 	ports                 []string
 	extraPorts            string
 	gitHosts              []string
+	internet              string
 	customGit, extraSites string
+	desktop               string
+	desktopApps           []string
 	size                  string
 }
 
-func step(n int, title string) string { return fmt.Sprintf("AIMoat · %d/8 · %s", n, title) }
+func step(n int, title string) string {
+	return fmt.Sprintf("AIMoat · %d/%d · %s", n, len(Steps), title)
+}
 
 // build creates every screen of the form; Run shows them. stepOf tells which
 // step of the progress line each question belongs to.
 func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Group, map[*huh.Group]func() bool, *answers, *huh.Theme, map[huh.Field]int) {
 	a := fromConfig(start)
-	a.create = !(folders.Projects && folders.AgentHome)
+	a.create = !folders.all()
 	theme := ui.FormTheme()
 	hides := map[*huh.Group]func() bool{}
 	stepOf := map[huh.Field]int{}
@@ -133,6 +140,14 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 	for _, g := range catalog.GitHosts {
 		gitItems = append(gitItems, PickItem{ID: g.ID, Name: g.Name})
 	}
+	deskOpts := []huh.Option[string]{huh.NewOption("None: terminal only  (recommended)", "")}
+	for _, d := range catalog.Desktops {
+		deskOpts = append(deskOpts, huh.NewOption(d.Name+": "+d.Hint, d.ID))
+	}
+	var appItems []PickItem
+	for _, ap := range catalog.DesktopApps {
+		appItems = append(appItems, PickItem{ID: ap.ID, Name: ap.Name, Hint: ap.Vendor})
+	}
 	var sizeOpts []huh.Option[string]
 	for _, s := range catalog.Sizes {
 		l := s.Name
@@ -154,9 +169,9 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 			}
 			return validName(s)
 		}))
-	screen(2, "Folders", fmt.Sprintf("projects/     %s\nagent-home/   %s\n\nprojects/ holds your code. agent-home/ is the box's home: agent settings, sign-ins\nand history. Both are ordinary folders next to compose.yaml.",
-		status(folders.Projects), status(folders.AgentHome)),
-		func() bool { return folders.Projects && folders.AgentHome },
+	screen(2, "Folders", fmt.Sprintf("projects/     %s\nagent-home/   %s\nlogs/         %s\n\nprojects/ holds your code. agent-home/ is the box's home: agent settings, sign-ins\nand history. logs/ keeps the traffic records; the box can't see it.\nAll are ordinary folders next to compose.yaml.",
+		status(folders.Projects), status(folders.AgentHome), status(folders.Logs)),
+		folders.all,
 		huh.NewConfirm().Title("Create the missing folders now?").
 			Description("They'll belong to you. Existing folders are never touched.").
 			Affirmative("Yes").Negative("No, I'll create them").Value(&a.create))
@@ -201,7 +216,14 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 		multi("App ports", false, portItems, &a.ports, nil),
 		huh.NewInput().Title("More ports (optional)").Description("Comma separated, for example 3002, 9000").
 			Value(&a.extraPorts).Validate(func(s string) error { _, err := parsePorts(s); return err }))
-	screen(7, "Internet", "Only allowlisted sites are reachable; everything else is refused and logged.", nil,
+	screen(7, "Internet", fmt.Sprintf("The box reaches the internet only through the gateway. Every request is\nrecorded either way, and kept in logs/ for %d days.", model.LogDays), nil,
+		huh.NewSelect[string]().Title("What may the box reach?").
+			Options(
+				huh.NewOption("Only allowed sites: everything else is refused  (recommended)", model.InternetAllowlist),
+				huh.NewOption("Any website: nothing stops data from being sent out", model.InternetOpen),
+			).Value(&a.internet))
+	screen(7, "Allowed sites", "Only these sites are reachable; everything else is refused and recorded.",
+		func() bool { return a.internet == model.InternetOpen },
 		multi("Git hosts you push to", true, gitItems, &a.gitHosts, nil),
 		huh.NewInput().Title("Your own Git server (optional)").Description("For example git.example.com").
 			Value(&a.customGit).Validate(func(s string) error {
@@ -233,7 +255,14 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 			}
 			return strings.Join(lines, "\n")
 		}, &a))
-	screen(8, "Size", "How much of this computer may the box use?", nil,
+	screen(8, "Desktop", fmt.Sprintf("A desktop inside the box, opened in your browser at http://localhost:%d.\nFor apps that need a window. Adds about 1.5 GB of disk and 0.5 GB of memory.", start.DesktopHostPort()), nil,
+		huh.NewSelect[string]().Title("Desktop in the box").Options(deskOpts...).Value(&a.desktop))
+	if len(appItems) > 0 {
+		screen(8, "Desktop apps", "Which apps should be installed for the desktop? Each adds the sites it needs.\nAll seven together add about 10 GB of disk.",
+			func() bool { return a.desktop == "" },
+			multi("Desktop apps", false, appItems, &a.desktopApps, nil))
+	}
+	screen(9, "Size", "How much of this computer may the box use?", nil,
 		huh.NewSelect[string]().Title("Resources").Options(sizeOpts...).Value(&a.size))
 
 	return groups, hides, a, theme, stepOf
@@ -248,7 +277,7 @@ func Run(start model.Config, folders FolderStatus, accessible bool) (Result, err
 		}
 		return Result{}, err
 	}
-	return Result{Config: a.toConfig(start), CreateFolders: a.create && !(folders.Projects && folders.AgentHome)}, nil
+	return Result{Config: a.toConfig(start), CreateFolders: a.create && !folders.all()}, nil
 }
 
 // runGroups shows the groups as one form under the progress header; in plain mode
@@ -280,6 +309,7 @@ func fromConfig(c model.Config) *answers {
 		agents: slices.Clone(c.Agents), providers: slices.Clone(c.Providers),
 		langs: slices.Clone(c.Langs), gitHosts: slices.Clone(c.GitHosts),
 		customGit: c.CustomGit, extraSites: strings.Join(c.Extra, ", "),
+		internet: model.InternetAllowlist, desktop: c.Desktop, desktopApps: slices.Clone(c.DesktopApps),
 		size:       c.Size,
 		svcVersion: map[string]*string{}, svcPublish: map[string]*bool{},
 	}
@@ -306,6 +336,9 @@ func fromConfig(c model.Config) *answers {
 		}
 	}
 	a.extraPorts = strings.Join(extra, ", ")
+	if c.OpenInternet() {
+		a.internet = model.InternetOpen
+	}
 	return a
 }
 
@@ -359,6 +392,12 @@ func (a *answers) toConfig(start model.Config) model.Config {
 	for _, s := range splitList(a.extraSites) {
 		c.Extra = append(c.Extra, strings.ToLower(s))
 	}
+	c.Internet = a.internet
+	c.Desktop = a.desktop
+	c.DesktopApps = nil
+	if c.Desktop != "" {
+		c.DesktopApps = slices.Clone(a.desktopApps)
+	}
 	c.Size = a.size
 	c.Normalize()
 	return c
@@ -378,6 +417,9 @@ func ResolvePortClashes(c model.Config, ask bool, accessible bool) (model.Config
 	for i := range c.Ports {
 		p := &c.Ports[i]
 		slots = append(slots, slot{fmt.Sprintf("app port %d", p.Box), p.Host, func(v int) { p.Host = v }})
+	}
+	if c.Desktop != "" {
+		slots = append(slots, slot{"the desktop", c.DesktopHostPort(), func(v int) { c.DesktopPort = v }})
 	}
 	for i := range c.Services {
 		s := &c.Services[i]

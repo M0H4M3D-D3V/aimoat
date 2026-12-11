@@ -43,6 +43,28 @@ func NewPassword() string {
 	return fmt.Sprintf("%s-%s-%d", passAdjectives[pick(len(passAdjectives))], passNouns[pick(len(passNouns))], 10+pick(90))
 }
 
+var desktopPasswordRE = regexp.MustCompile(`^[a-z0-9]{6,8}$`)
+
+// NewDesktopPassword returns a password for the desktop page, like "otter427".
+// The screen-sharing protocol reads only 8 characters, so it is exactly that long.
+func NewDesktopPassword() string {
+	var short []string
+	for _, n := range passNouns {
+		if len(n) == 5 {
+			short = append(short, n)
+		}
+	}
+	return fmt.Sprintf("%s%03d", short[pick(len(short))], pick(1000))
+}
+
+// EnsureDesktopPassword gives the setup a desktop password if it has a desktop
+// and no password yet. An existing one is kept, so the address you saved still works.
+func (c *Config) EnsureDesktopPassword() {
+	if c.Desktop != "" && c.DesktopPassword == "" {
+		c.DesktopPassword = NewDesktopPassword()
+	}
+}
+
 // NeedsDBPassword reports whether a chosen service has a root password.
 func (c Config) NeedsDBPassword() bool {
 	for _, s := range c.Services {

@@ -14,7 +14,7 @@ import (
 )
 
 // Steps are the names shown in the progress line, in order.
-var Steps = []string{"Where", "Folders", "Agents", "Languages", "Services", "Ports", "Internet", "Size"}
+var Steps = []string{"Where", "Folders", "Agents", "Languages", "Services", "Ports", "Internet", "Desktop", "Size"}
 
 // Lines the header takes: progress bar, step names, a blank line, and the blank
 // line the form adds above its key help without counting it.

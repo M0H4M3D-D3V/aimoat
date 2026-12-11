@@ -93,8 +93,11 @@ func TestScreensRenderAndReveal(t *testing.T) {
 		{"5 services", []tea.KeyMsg{spaceKey, enterK}}, // PostgreSQL
 		{"5b postgres", []tea.KeyMsg{enterK, enterK}},
 		{"6 ports", []tea.KeyMsg{enterK, enterK}},
-		{"7 internet", []tea.KeyMsg{enterK, enterK, enterK}},
-		{"8 resources", []tea.KeyMsg{enterK}},
+		{"7 internet", []tea.KeyMsg{enterK}},
+		{"7b sites", []tea.KeyMsg{enterK, enterK, enterK}},
+		{"8 desktop", []tea.KeyMsg{downK, enterK}},  // XFCE
+		{"8b apps", []tea.KeyMsg{spaceKey, enterK}}, // the first app
+		{"9 resources", []tea.KeyMsg{enterK}},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
 		got, a := frames(t, size[0], size[1], script)
@@ -112,8 +115,11 @@ func TestScreensRenderAndReveal(t *testing.T) {
 			"5 services":   "Cache and queues",
 			"5b postgres":  "Also open it on this computer?",
 			"6 ports":      "Your dev servers",
-			"7 internet":   "Git hosts you push to",
-			"8 resources":  "How much of this computer may the box use?",
+			"7 internet":   "What may the box reach?",
+			"7b sites":     "Git hosts you push to",
+			"8 desktop":    "Desktop in the box",
+			"8b apps":      "Which apps should be installed",
+			"9 resources":  "How much of this computer may the box use?",
 		}
 		for name, text := range want {
 			if !strings.Contains(got[name], text) {
@@ -131,6 +137,9 @@ func TestScreensRenderAndReveal(t *testing.T) {
 		if !strings.Contains(strings.Join(a.agents, ","), "opencode") || !strings.Contains(strings.Join(a.providers, ","), "openrouter") ||
 			!strings.Contains(strings.Join(a.services, ","), "postgres") {
 			t.Errorf("selections didn't register: agents %v providers %v services %v", a.agents, a.providers, a.services)
+		}
+		if a.desktop != "xfce" || a.internet != model.InternetAllowlist || len(a.desktopApps) != 1 {
+			t.Errorf("desktop %q internet %q, want xfce and the allowlist", a.desktop, a.internet)
 		}
 	}
 }

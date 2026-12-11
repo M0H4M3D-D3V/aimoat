@@ -7,6 +7,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +49,11 @@ type view struct {
 	Volumes      []string
 	Allowlist    []model.SiteGroup
 	GuideName    string
+	LogDays      int
+	GatewayUser  string
+
+	DesktopBoxPort int
+	DesktopSession string
 }
 
 func sortedKV(m map[string]string) []kv {
@@ -78,6 +84,31 @@ func Dockerfile(c model.Config) []string {
 		lines = append(lines, "      "+strings.Join(apt[i:end], " ")+" \\")
 	}
 	lines = append(lines, " && rm -rf /var/lib/apt/lists/*")
+	if d, ok := catalog.DesktopByID(c.Desktop); ok {
+		// With recommended packages: a desktop without them lacks icons and themes.
+		lines = append(lines,
+			"RUN apt-get update \\",
+			" && DEBIAN_FRONTEND=noninteractive apt-get install -y \\",
+			"      "+strings.Join(append(slices.Clone(catalog.DesktopBase), d.Apt...), " ")+" \\",
+			" && rm -rf /var/lib/apt/lists/* \\",
+			" && ln -sf vnc.html /usr/share/novnc/index.html",
+			// A web browser for the desktop (apps open it to sign in): Playwright's Chromium.
+			// (\044 is a dollar sign: Compose would read a written one as its own variable.)
+			`RUN ln -s "$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | head -n 1)" /usr/local/bin/box-chromium \`,
+			` && printf '#!/bin/sh\nexec box-chromium --no-sandbox --no-first-run "\044@"\n' > /usr/local/bin/box-browser \`,
+			" && chmod +x /usr/local/bin/box-browser \\",
+			` && printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Web Browser' 'Exec=box-browser %U' 'Icon=web-browser' 'Categories=Network;WebBrowser;' 'MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;' > /usr/share/applications/box-browser.desktop \`,
+			` && printf '%s\n' '[Default Applications]' 'text/html=box-browser.desktop' 'x-scheme-handler/http=box-browser.desktop' 'x-scheme-handler/https=box-browser.desktop' > /etc/xdg/mimeapps.list \`,
+			" && update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/box-browser 100")
+		for _, a := range catalog.DesktopApps {
+			if !c.HasDesktopApp(a.ID) {
+				continue
+			}
+			for _, r := range a.Install {
+				lines = append(lines, "RUN "+r)
+			}
+		}
+	}
 
 	var envs, paths []string
 	var npm []string
@@ -190,6 +221,21 @@ func newView(c model.Config, guide string) view {
 		v.Services = append(v.Services, sv)
 	}
 	v.Allowlist = c.Allowlist()
+	v.LogDays = model.LogDays
+	// The gateway writes to ./logs. On Linux that folder belongs to you, so the
+	// gateway runs with your user ID there; Docker Desktop lets any user write.
+	v.GatewayUser = "squid"
+	if c.System == model.Linux || c.System == model.WindowsWSL {
+		uid, gid := 1000, 1000
+		if c.UID > 0 {
+			uid, gid = c.UID, c.GID
+		}
+		v.GatewayUser = fmt.Sprintf("%d:%d", uid, gid)
+	}
+	v.DesktopBoxPort = catalog.DesktopBoxPort
+	if d, ok := catalog.DesktopByID(c.Desktop); ok {
+		v.DesktopSession = d.Session
+	}
 	return v
 }
 

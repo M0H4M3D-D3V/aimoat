@@ -43,6 +43,16 @@ func SystemName(id string) string {
 	return id
 }
 
+// Internet modes. The empty value means the allowlist, so setups made before the
+// choice existed keep it.
+const (
+	InternetAllowlist = "allowlist"
+	InternetOpen      = "open"
+)
+
+// LogDays is how long the gateway keeps traffic records in logs/.
+const LogDays = 30
+
 // Service is a chosen service.
 type Service struct {
 	ID        string      `json:"id"`
@@ -59,23 +69,28 @@ type Port struct {
 
 // Config is the complete set of answers.
 type Config struct {
-	Version    int               `json:"version"`
-	Name       string            `json:"name"`
-	System     string            `json:"system"`
-	UID        int               `json:"uid,omitempty"` // Linux/WSL only; 0 or 1000 means the image default
-	GID        int               `json:"gid,omitempty"`
-	Agents     []string          `json:"agents"`
-	Providers  []string          `json:"providers,omitempty"`
-	Langs      []string          `json:"langs,omitempty"`
-	Services   []Service         `json:"services,omitempty"`
-	DBPassword string            `json:"dbPassword,omitempty"` // root password of MySQL and MariaDB
-	Ports      []Port            `json:"ports,omitempty"`
-	GitHosts   []string          `json:"gitHosts,omitempty"`
-	CustomGit  string            `json:"customGit,omitempty"`
-	Extra      []string          `json:"extraSites,omitempty"`
-	Size       string            `json:"size"`
-	Playwright string            `json:"playwright"`
-	Versions   map[string]string `json:"versions,omitempty"` // agent or language id -> pinned version
+	Version         int               `json:"version"`
+	Name            string            `json:"name"`
+	System          string            `json:"system"`
+	UID             int               `json:"uid,omitempty"` // Linux/WSL only; 0 or 1000 means the image default
+	GID             int               `json:"gid,omitempty"`
+	Agents          []string          `json:"agents"`
+	Providers       []string          `json:"providers,omitempty"`
+	Langs           []string          `json:"langs,omitempty"`
+	Services        []Service         `json:"services,omitempty"`
+	DBPassword      string            `json:"dbPassword,omitempty"` // root password of MySQL and MariaDB
+	Ports           []Port            `json:"ports,omitempty"`
+	GitHosts        []string          `json:"gitHosts,omitempty"`
+	CustomGit       string            `json:"customGit,omitempty"`
+	Extra           []string          `json:"extraSites,omitempty"`
+	Internet        string            `json:"internet,omitempty"`    // "" or "allowlist": listed sites only; "open": any website
+	Desktop         string            `json:"desktop,omitempty"`     // desktop shown in the browser; "" means none
+	DesktopApps     []string          `json:"desktopApps,omitempty"` // graphical apps installed for the desktop
+	DesktopPort     int               `json:"desktopPort,omitempty"` // port on this computer; 0 means the default
+	DesktopPassword string            `json:"desktopPassword,omitempty"`
+	Size            string            `json:"size"`
+	Playwright      string            `json:"playwright"`
+	Versions        map[string]string `json:"versions,omitempty"` // agent or language id -> pinned version
 }
 
 // Defaults are the recommended answers.
@@ -148,6 +163,24 @@ func (c Config) Validate() error {
 			add("extra site %q is not a host name like example.com or .example.com", s)
 		}
 	}
+	if c.Internet != "" && c.Internet != InternetAllowlist && c.Internet != InternetOpen {
+		add("unknown internet mode %q", c.Internet)
+	}
+	if c.Desktop != "" {
+		if _, ok := catalog.DesktopByID(c.Desktop); !ok {
+			add("unknown desktop %q", c.Desktop)
+		}
+		if !desktopPasswordRE.MatchString(c.DesktopPassword) {
+			add("desktop password %q: use 6 to 8 lowercase letters and numbers", c.DesktopPassword)
+		}
+	} else if len(c.DesktopApps) > 0 {
+		add("desktop apps need a desktop")
+	}
+	for _, id := range c.DesktopApps {
+		if _, ok := catalog.DesktopAppByID(id); !ok {
+			add("unknown desktop app %q", id)
+		}
+	}
 	if _, ok := catalog.SizeByID(c.Size); !ok {
 		add("unknown size %q", c.Size)
 	}
@@ -194,6 +227,12 @@ func (c Config) Validate() error {
 		boxPorts[p.Box] = true
 		useHost(p.Host, fmt.Sprintf("app port %d", p.Box))
 	}
+	if c.Desktop != "" {
+		if boxPorts[catalog.DesktopBoxPort] {
+			add("app port %d is used by the desktop inside the box", catalog.DesktopBoxPort)
+		}
+		useHost(c.DesktopHostPort(), "the desktop")
+	}
 	seen := map[string]bool{}
 	for _, s := range c.Services {
 		k, ok := catalog.ServiceByID(s.ID)
@@ -234,6 +273,20 @@ func (s Service) HostPort(p int) int {
 	}
 	return p
 }
+
+// OpenInternet reports whether the box may reach any website.
+func (c Config) OpenInternet() bool { return c.Internet == InternetOpen }
+
+// DesktopHostPort is the port on this computer that opens the desktop.
+func (c Config) DesktopHostPort() int {
+	if c.DesktopPort > 0 {
+		return c.DesktopPort
+	}
+	return catalog.DesktopBoxPort
+}
+
+// HasDesktopApp reports whether a desktop app was chosen.
+func (c Config) HasDesktopApp(id string) bool { return slices.Contains(c.DesktopApps, id) }
 
 // HasAgent reports whether an agent was chosen.
 func (c Config) HasAgent(id string) bool { return slices.Contains(c.Agents, id) }
@@ -290,6 +343,11 @@ func (c Config) Allowlist() []SiteGroup {
 	if c.CustomGit != "" {
 		addGroup("Git: your server", []string{c.CustomGit})
 	}
+	for _, a := range catalog.DesktopApps {
+		if c.Desktop != "" && c.HasDesktopApp(a.ID) && len(a.Sites) > 0 {
+			addGroup("Desktop app: "+a.Name, slices.Clone(a.Sites))
+		}
+	}
 	addGroup("Your extra sites", slices.Clone(c.Extra))
 
 	// Remove duplicates and entries covered by a wildcard, keeping first mentions.
@@ -335,9 +393,12 @@ type Forward struct {
 	Label  string
 }
 
-// Forwards lists every published port: the box's app ports, then services.
+// Forwards lists every published port: the desktop, the box's app ports, then services.
 func (c Config) Forwards() []Forward {
 	var out []Forward
+	if c.Desktop != "" {
+		out = append(out, Forward{c.DesktopHostPort(), "devbox", catalog.DesktopBoxPort, "desktop"})
+	}
 	for _, p := range c.Ports {
 		l := catalog.PortLabel(p.Box)
 		if l == "" {
@@ -397,6 +458,23 @@ func (c *Config) Normalize() {
 	sort.SliceStable(c.Services, func(i, j int) bool { return idx[c.Services[i].ID] < idx[c.Services[j].ID] })
 	sort.SliceStable(c.Ports, func(i, j int) bool { return c.Ports[i].Box < c.Ports[j].Box })
 	c.Extra = slices.Compact(c.Extra)
+	if c.Internet == InternetAllowlist {
+		c.Internet = ""
+	}
+	order = nil
+	for _, a := range catalog.DesktopApps {
+		order = append(order, a.ID)
+	}
+	c.DesktopApps = Sorted(c.DesktopApps, order)
+	if c.Desktop == "" {
+		c.DesktopApps, c.DesktopPort = nil, 0
+	}
+	if len(c.DesktopApps) == 0 {
+		c.DesktopApps = nil
+	}
+	if c.DesktopPort == catalog.DesktopBoxPort {
+		c.DesktopPort = 0
+	}
 	if c.Versions == nil {
 		c.Versions = map[string]string{}
 	}
