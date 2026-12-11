@@ -27,6 +27,8 @@ type Agent struct {
 	Sites   []string // the agent's own API and sign-in sites
 	Env     map[string]string
 	Note    string // shown in the README
+	Skills  string // the agent's own folder for skills, relative to its home ("" = none)
+	Herdr   string // name of Herdr's built-in integration for this agent ("" = none)
 }
 
 // Agents, in the order the generator shows them. The sites are what each
@@ -35,13 +37,13 @@ type Agent struct {
 // the closed-source agents could only be checked against their documentation.
 var Agents = []Agent{
 	{ID: "claude", Name: "Claude Code", Vendor: "Anthropic", Method: NPM, Package: "@anthropic-ai/claude-code", Command: "claude",
-		Sites: []string{".anthropic.com", ".claude.ai", ".claude.com"}, Env: map[string]string{"DISABLE_AUTOUPDATER": "1"}},
+		Sites: []string{".anthropic.com", ".claude.ai", ".claude.com"}, Env: map[string]string{"DISABLE_AUTOUPDATER": "1"}, Skills: ".claude/skills", Herdr: "claude"},
 	{ID: "codex", Name: "Codex CLI", Vendor: "OpenAI", Method: NPM, Package: "@openai/codex", Command: "codex",
-		Sites: []string{"api.openai.com", "auth.openai.com", "chatgpt.com"}},
+		Sites: []string{"api.openai.com", "auth.openai.com", "chatgpt.com"}, Skills: ".agents/skills", Herdr: "codex"},
 	{ID: "gemini", Name: "Gemini CLI", Vendor: "Google", Method: NPM, Package: "@google/gemini-cli", Command: "gemini",
-		Sites: []string{"generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com", "accounts.google.com"}},
+		Sites: []string{"generativelanguage.googleapis.com", "cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com", "accounts.google.com"}, Skills: ".gemini/skills"},
 	{ID: "copilot", Name: "GitHub Copilot CLI", Vendor: "GitHub", Method: NPM, Package: "@github/copilot", Command: "copilot",
-		Sites: []string{".githubcopilot.com", "api.github.com", "github.com"}},
+		Sites: []string{".githubcopilot.com", "api.github.com", "github.com"}, Skills: ".copilot/skills", Herdr: "copilot"},
 	{ID: "cursor", Name: "Cursor CLI", Vendor: "Cursor", Method: Script, Command: "cursor-agent",
 		Install: []string{
 			"curl -fsSL https://cursor.com/install | HOME=/opt/cursor bash",
@@ -49,22 +51,22 @@ var Agents = []Agent{
 			"chmod -R a+rX /opt/cursor",
 		},
 		Sites: []string{".cursor.com", ".cursor.sh"},
-		Note:  "Installed with Cursor's script at build time (newest version, not pinned)."},
+		Note:  "Installed with Cursor's script at build time (newest version, not pinned).", Skills: ".cursor/skills", Herdr: "cursor"},
 	{ID: "opencode", Name: "OpenCode", Vendor: "SST", Method: NPM, Package: "opencode-ai", Command: "opencode",
-		Sites: []string{".opencode.ai", "models.dev"}, Note: "Works with any model provider; the allowed providers are listed under Internet access."},
+		Sites: []string{".opencode.ai", "models.dev"}, Note: "Works with any model provider; the allowed providers are listed under Internet access.", Skills: ".config/opencode/skills", Herdr: "opencode"},
 	{ID: "qwen", Name: "Qwen Code", Vendor: "Alibaba", Method: NPM, Package: "@qwen-code/qwen-code", Command: "qwen",
-		Sites: []string{".qwen.ai", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}},
+		Sites: []string{".qwen.ai", "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com"}, Skills: ".qwen/skills", Herdr: "qwen"},
 	{ID: "amp", Name: "Amp", Vendor: "Sourcegraph", Method: NPM, Package: "@sourcegraph/amp", Command: "amp",
-		Sites: []string{".ampcode.com"}},
+		Sites: []string{".ampcode.com"}, Skills: ".config/agents/skills"},
 	{ID: "crush", Name: "Crush", Vendor: "Charm", Method: NPM, Package: "@charmland/crush", Command: "crush",
 		Sites: []string{"catwalk.charm.land"}, // provider list, fetched at startup
-		Note:  "Works with any model provider; the allowed providers are listed under Internet access."},
+		Note:  "Works with any model provider; the allowed providers are listed under Internet access.", Skills: ".config/crush/skills"},
 	{ID: "auggie", Name: "Auggie", Vendor: "Augment Code", Method: NPM, Package: "@augmentcode/auggie", Command: "auggie",
-		Sites: []string{".augmentcode.com"}},
+		Sites: []string{".augmentcode.com"}, Skills: ".augment/skills"},
 	{ID: "kilo", Name: "Kilo Code CLI", Vendor: "Kilo Code", Method: NPM, Package: "@kilocode/cli", Command: "kilo",
-		Sites: []string{".kilo.ai", ".kiloapps.io", ".kilocode.ai", "models.dev"}, Note: "Works with Kilo's gateway or any model provider listed under Internet access."},
+		Sites: []string{".kilo.ai", ".kiloapps.io", ".kilocode.ai", "models.dev"}, Note: "Works with Kilo's gateway or any model provider listed under Internet access.", Skills: ".kilo/skills", Herdr: "kilo"},
 	{ID: "cline", Name: "Cline CLI", Vendor: "Cline", Method: NPM, Package: "cline", Command: "cline",
-		Sites: []string{".cline.bot", "api.workos.com"}, Note: "Works with Cline's account or any model provider listed under Internet access."},
+		Sites: []string{".cline.bot", "api.workos.com"}, Note: "Works with Cline's account or any model provider listed under Internet access.", Skills: ".cline/skills"},
 	{ID: "grok", Name: "Grok CLI", Vendor: "community (Vibe Kit)", Method: NPM, Package: "@vibe-kit/grok-cli", Command: "grok",
 		Sites: []string{"api.x.ai"}},
 	{ID: "goose", Name: "Goose", Vendor: "Block", Method: Script, Command: "goose",
@@ -72,7 +74,7 @@ var Agents = []Agent{
 			"curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | CONFIGURE=false GOOSE_BIN_DIR=/usr/local/bin bash",
 		},
 		Sites: []string{"models.dev"}, // model list
-		Note:  "Installed with Goose's script at build time (newest version, not pinned). Works with any model provider listed under Internet access."},
+		Note:  "Installed with Goose's script at build time (newest version, not pinned). Works with any model provider listed under Internet access.", Skills: ".config/goose/skills"},
 	{ID: "aider", Name: "Aider", Vendor: "open source", Method: PyPI, Package: "aider-chat", Command: "aider",
 		Note: "Works with any model provider; the allowed providers are listed under Internet access."},
 }
@@ -104,8 +106,9 @@ type Lang struct {
 	Run      []string // Dockerfile RUN lines (root); {{V}} is replaced by the version
 	Env      []string // Dockerfile ENV assignments
 	Path     []string // extra PATH entries
-	Sites    []string // package registries
+	Sites    []string // sites it needs (package registries, update checks)
 	Version  string   // source of the version: "go", or "" for none
+	Note     string   // shown in the README
 }
 
 // Langs, in the order the generator shows them. Node.js and Python are always installed.
@@ -136,6 +139,47 @@ var Langs = []Lang{
 		Sites: []string{"api.nuget.org", "globalcdn.nuget.org"}},
 	{ID: "uv", Name: "uv (Python tools)",
 		Run: []string{"curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh"}},
+	{ID: "herdr", Name: "Herdr (agents in panes)",
+		Run:   []string{"curl -fsSL https://herdr.dev/install.sh | HERDR_INSTALL_DIR=/usr/local/bin sh"},
+		Sites: []string{"herdr.dev"}, // version and agent-detection checks
+		Note: "Installed with Herdr's script at build time (newest version, not pinned). Each time the box starts, Herdr's agent skill " +
+			"(the copy that matches the installed release) and Herdr's own integrations for the chosen agents are written into agent-home/. " +
+			"Start it with `herdr` inside the box; agents running in its panes can then read, start and talk to agents in other panes, tabs and workspaces. " +
+			"`herdr update` can't replace it inside the box: to update, rebuild with `docker compose build --no-cache devbox`, then `docker compose up -d`."},
+}
+
+// HerdrSetup returns the commands that put Herdr's agent skill and its built-in
+// agent integrations into the box user's home for the chosen agents. They run at
+// every start because the home is a folder of this computer, not part of the image.
+func HerdrSetup(has func(id string) bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, a := range Agents {
+		if !has(a.ID) || a.Skills == "" || seen[a.Skills] {
+			continue
+		}
+		seen[a.Skills] = true
+		dir := "~/" + a.Skills + "/herdr"
+		out = append(out, "mkdir -p "+dir+" && herdr --skill > "+dir+"/SKILL.md.new && mv "+dir+"/SKILL.md.new "+dir+"/SKILL.md")
+	}
+	for _, a := range Agents {
+		if has(a.ID) && a.Herdr != "" {
+			out = append(out, "mkdir -p ~/"+herdrConfigDir[a.Herdr]+" && herdr integration install "+a.Herdr)
+		}
+	}
+	return out
+}
+
+// HerdrSocket is where Herdr's server listens. Its default is in the home, which is a
+// folder shared from this computer, and Docker Desktop's shared folders can't
+// always hold sockets; the container's own /tmp always can.
+const HerdrSocket = "/tmp/herdr.sock"
+
+// herdrConfigDir is the folder, relative to the home, that Herdr's integration for
+// an agent writes into. Herdr expects it to exist already.
+var herdrConfigDir = map[string]string{
+	"claude": ".claude", "codex": ".codex", "copilot": ".copilot", "cursor": ".cursor",
+	"opencode": ".config/opencode", "qwen": ".qwen", "kilo": ".config/kilo",
 }
 
 // ServicePort is one port a service listens on.

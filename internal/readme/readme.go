@@ -127,6 +127,16 @@ func Markdown(c model.Config, guide string) string {
 		b.p("- %s", t)
 	}
 	b.blank()
+	var lnotes []string
+	for _, l := range catalog.Langs {
+		if c.HasLang(l.ID) && l.Note != "" {
+			lnotes = append(lnotes, fmt.Sprintf("- **%s:** %s", l.Name, l.Note))
+		}
+	}
+	if len(lnotes) > 0 {
+		b.p("%s", strings.Join(lnotes, "\n"))
+		b.blank()
+	}
 
 	if len(c.Services) > 0 {
 		b.p("### Services")

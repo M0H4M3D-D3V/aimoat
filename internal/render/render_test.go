@@ -107,6 +107,9 @@ func TestGeneratedSetupsLoadAndKeepIsolation(t *testing.T) {
 			withList := openDesktop(sys.ID, d.ID)
 			withList.Internet = ""
 			cases["allowlist-"+d.ID] = withList
+			withHerdr := openDesktop(sys.ID, d.ID)
+			withHerdr.Langs = append(withHerdr.Langs, "herdr")
+			cases["herdr-"+d.ID] = withHerdr
 		}
 		for name, c := range cases {
 			t.Run(sys.ID+"/"+name, func(t *testing.T) {
@@ -144,6 +147,7 @@ func TestGeneratedSetupsLoadAndKeepIsolation(t *testing.T) {
 				checkShell(t, p.Services["gateway"].Command)
 				checkLogs(t, c, p)
 				checkDesktop(t, c, p, string(files[1].Data))
+				checkHerdr(t, c, p, string(files[1].Data))
 			})
 		}
 	}
@@ -371,7 +375,8 @@ func checkDesktop(t *testing.T, c model.Config, p *types.Project, r string) {
 	fw := *p.Services["gateway"].Environment["FORWARDS"]
 	target := ":devbox:" + strconv.Itoa(catalog.DesktopBoxPort)
 	if c.Desktop == "" {
-		if len(box.Command) != 2 || strings.Contains(fw, target) || strings.Contains(r, "### Desktop") {
+		cmd := strings.Join(box.Command, " ")
+		if strings.Contains(cmd, "Xtigervnc") || strings.Contains(cmd, "websockify") || strings.Contains(fw, target) || strings.Contains(r, "### Desktop") {
 			t.Errorf("a box without a desktop must not start or publish one")
 		}
 		return
@@ -568,5 +573,44 @@ func TestDatabasePasswordAndWebClient(t *testing.T) {
 	c.DBPassword = `x" y`
 	if _, err := Compose(c, "README.md"); err == nil {
 		t.Errorf("an unsafe password should not render")
+	}
+}
+
+func checkHerdr(t *testing.T, c model.Config, p *types.Project, r string) {
+	t.Helper()
+	box := p.Services["devbox"]
+	cmd := strings.Join(box.Command, " ")
+	df := box.Build.DockerfileInline
+	if !c.HasLang("herdr") {
+		if strings.Contains(cmd, "herdr") || strings.Contains(df, "herdr") || box.Environment["HERDR_SOCKET_PATH"] != nil {
+			t.Errorf("herdr wasn't chosen but is installed or set up")
+		}
+		if c.Desktop == "" && cmd != "sleep infinity" {
+			t.Errorf("a box without a desktop or herdr must only wait: %v", box.Command)
+		}
+		return
+	}
+	if e := box.Environment["HERDR_SOCKET_PATH"]; e == nil || *e != catalog.HerdrSocket {
+		t.Errorf("herdr's socket must be outside the shared home")
+	}
+	if !strings.Contains(df, "https://herdr.dev/install.sh | HERDR_INSTALL_DIR=/usr/local/bin sh") {
+		t.Errorf("herdr isn't installed system-wide")
+	}
+	if !strings.Contains(r, "Herdr") {
+		t.Errorf("README doesn't mention herdr")
+	}
+	if !strings.HasSuffix(strings.TrimSpace(cmd), "exec sleep infinity") {
+		t.Errorf("the box must still wait after the herdr setup: %v", box.Command)
+	}
+	for _, a := range catalog.Agents {
+		if !c.HasAgent(a.ID) {
+			continue
+		}
+		if a.Skills != "" && !strings.Contains(cmd, "herdr --skill > ~/"+a.Skills+"/herdr/SKILL.md.new && mv ~/"+a.Skills+"/herdr/SKILL.md.new ~/"+a.Skills+"/herdr/SKILL.md") {
+			t.Errorf("herdr skill isn't written for %s", a.Name)
+		}
+		if a.Herdr != "" && !strings.Contains(cmd, "herdr integration install "+a.Herdr) {
+			t.Errorf("herdr integration isn't installed for %s", a.Name)
+		}
 	}
 }

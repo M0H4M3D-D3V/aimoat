@@ -185,8 +185,8 @@ func build(start model.Config, folders FolderStatus, accessible bool) ([]*huh.Gr
 	screen(3, "Model providers", "Some of your agents can use any model provider. Pick the ones you use;\ntheir API sites are added to the allowlist.",
 		func() bool { return !needsProviders(a.agents) },
 		multi("Model providers", false, provItems, &a.providers, nil))
-	screen(4, "Languages", "Node.js, Python 3 and Playwright with its browsers are always included.\nAdd more; each adds its package registry to the allowlist.", nil,
-		multi("Languages", false, langItems, &a.langs, nil))
+	screen(4, "Languages and tools", "Node.js, Python 3 and Playwright with its browsers are always included.\nAdd more; each adds the sites it needs to the allowlist.", nil,
+		multi("Languages and tools", false, langItems, &a.langs, nil))
 	screen(5, "Services", "Each runs in its own container on the internal network: no internet,\nreachable from the box by name, data kept across rebuilds.", nil,
 		multi("Services", false, svcItems, &a.services, nil))
 	for _, s := range catalog.Services {

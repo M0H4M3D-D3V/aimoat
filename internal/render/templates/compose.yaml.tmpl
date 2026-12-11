@@ -69,6 +69,7 @@ services:
       - sh
       - -c
       - |
+{{- template "herdr" .}}
         unlink /tmp/.X1-lock 2>/dev/null; unlink /tmp/.X11-unix/X1 2>/dev/null
         umask 077
         printf '%s\n' "$$DESKTOP_PASSWORD" | tigervncpasswd -f > /tmp/.desktop-pass
@@ -78,6 +79,13 @@ services:
         websockify --web /usr/share/novnc {{.DesktopBoxPort}} 127.0.0.1:5901 > /tmp/desktop-page.log 2>&1 &
         sleep 1
         cd "$$HOME" && dbus-launch --exit-with-session {{.DesktopSession}} > /tmp/desktop-session.log 2>&1 &
+        exec sleep infinity
+{{- else if .HerdrSetup}}
+    command:
+      - sh
+      - -c
+      - |
+{{- template "herdr" .}}
         exec sleep infinity
 {{- else}}
     command: sleep infinity
@@ -209,4 +217,15 @@ configs:
 {{- else}}
       http_access allow allowlist
       http_access deny all
+{{- end}}
+{{- define "herdr"}}
+{{- if .HerdrSetup}}
+        # Herdr's agent skill and agent integrations, written into agent-home at every start.
+        # Their output is in /tmp/herdr-setup.log in the box.
+        (
+{{- range .HerdrSetup}}
+          {{.}}
+{{- end}}
+        ) > /tmp/herdr-setup.log 2>&1
+{{- end}}
 {{- end}}

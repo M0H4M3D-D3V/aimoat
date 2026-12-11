@@ -54,6 +54,7 @@ type view struct {
 
 	DesktopBoxPort int
 	DesktopSession string
+	HerdrSetup     []string // run at every start, as the box user
 }
 
 func sortedKV(m map[string]string) []kv {
@@ -188,6 +189,9 @@ func newView(c model.Config, guide string) view {
 			}
 		}
 	}
+	if c.HasLang("herdr") {
+		env["HERDR_SOCKET_PATH"] = catalog.HerdrSocket
+	}
 	v.BoxEnv = sortedKV(env)
 	v.Forwards = c.Forwards()
 	var fl []string
@@ -231,6 +235,9 @@ func newView(c model.Config, guide string) view {
 			uid, gid = c.UID, c.GID
 		}
 		v.GatewayUser = fmt.Sprintf("%d:%d", uid, gid)
+	}
+	if c.HasLang("herdr") {
+		v.HerdrSetup = catalog.HerdrSetup(c.HasAgent)
 	}
 	v.DesktopBoxPort = catalog.DesktopBoxPort
 	if d, ok := catalog.DesktopByID(c.Desktop); ok {

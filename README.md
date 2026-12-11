@@ -159,10 +159,12 @@ The setup has 9 short screens, then a review. Nothing is written until you confi
 
 Agents that work with any AI provider also let you pick providers: Anthropic, OpenAI, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI and Together AI.
 
-### Languages
+### Languages and tools
 
 Node.js, Python and Playwright are **always included**. You can add:
-Bun · Deno · Go · Rust · Java + Maven · PHP + Composer · Ruby · .NET · uv
+Bun · Deno · Go · Rust · Java + Maven · PHP + Composer · Ruby · .NET · uv · Herdr
+
+**Herdr** runs your agents in panes, tabs and workspaces. With it, AIMoat also adds Herdr's agent skill and Herdr's integrations for the agents you chose, so an agent in one pane can read, start and talk to agents in other panes.
 
 ### Services
 
@@ -372,7 +374,7 @@ foreach ($t in 'linux/amd64','linux/arm64','darwin/amd64','darwin/arm64','window
     $os, $arch = $t.Split('/')
     $out = "dist/aimoat_${os}_${arch}"; if ($os -eq 'windows') { $out += '.exe' }
     $env:GOOS = $os; $env:GOARCH = $arch
-    go build -trimpath -ldflags "-s -w -X main.version=v0.4.0" -o $out .
+    go build -trimpath -ldflags "-s -w -X main.version=v0.5.0" -o $out .
 }
 Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED
 Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
@@ -380,7 +382,7 @@ Get-ChildItem dist -Filter 'aimoat_*' | ForEach-Object {
 } | Set-Content -Encoding ascii dist/SHA256SUMS
 ```
 
-**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.4.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
+**2. Publish it:** on GitHub, go to **Releases** and choose **Draft a new release**. Create a tag (for example `v0.5.0`), then upload the 6 files and `SHA256SUMS` from `dist/`.
 
 The one-line commands now work for everyone. For a new version, change the version in step 1, then repeat both steps.
 
