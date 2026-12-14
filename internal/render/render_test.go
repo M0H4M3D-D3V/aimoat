@@ -431,6 +431,13 @@ func checkDesktop(t *testing.T, c model.Config, p *types.Project, r string) {
 			t.Errorf("%s isn't installed or isn't in the README", a.Name)
 		}
 	}
+	if a, _ := catalog.DesktopAppByID("chatgpt"); c.HasDesktopApp(a.ID) {
+		// Without the flag the app exits at once, so its menu entry must get it after the install.
+		fix := strings.Index(df, "RUN sed -i 's|^\\(Exec=[^ ]*\\)|\\1 --no-sandbox|' /usr/share/applications/chatgpt.desktop")
+		if fix < 0 || fix < strings.Index(df, a.Install[0]) {
+			t.Errorf("ChatGPT's menu entry isn't fixed after the install")
+		}
+	}
 	if !strings.Contains(r, "`"+c.DesktopPassword+"`") || !strings.Contains(r, d.Name) {
 		t.Errorf("README doesn't tell how to open the desktop")
 	}

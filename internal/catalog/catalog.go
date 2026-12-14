@@ -439,9 +439,12 @@ var DesktopApps = []DesktopApp{
 				aptInstall("claude-desktop"),
 		},
 		Sites: []string{".anthropic.com", ".claude.ai", ".claude.com", ".claude.app", ".claudeusercontent.com", ".claudemcpcontent.com", "downloads.claude.ai"}},
-	{ID: "chatgpt", Name: "ChatGPT with Codex", Vendor: "OpenAI", Command: "chatgpt",
+	// ChatGPT ignores ELECTRON_DISABLE_SANDBOX and exits with "No usable sandbox",
+	// so its menu entry gets the flag too.
+	{ID: "chatgpt", Name: "ChatGPT with Codex", Vendor: "OpenAI", Command: "chatgpt --no-sandbox",
 		Install: []string{
 			`curl -fL -o /tmp/app.deb "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_$(dpkg --print-architecture).deb"` + debInstall,
+			`sed -i 's|^\(Exec=[^ ]*\)|\1 --no-sandbox|' /usr/share/applications/chatgpt.desktop`,
 		},
 		Sites: []string{".openai.com", ".chatgpt.com", ".oaistatic.com", ".oaiusercontent.com"}},
 	{ID: "opencode-desktop", Name: "OpenCode Desktop", Vendor: "SST", Command: "ai.opencode",
